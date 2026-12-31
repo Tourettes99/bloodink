@@ -1,0 +1,369 @@
+namespace bloodink
+
+// ============================================================================
+// BloodInk Exclusive MCP 2024-11-05 Server (JSON-RPC 2.0 over stdio)
+// Purpose:
+//   1. Exclusive BloodInk development & render control (all 17 pure Blood plugins,
+//      firmware v2.0.0 diagnostics, OTA build trigger, status).
+//   2. STRICT BUGFIX-ONLY SYNC GUARDRAILS for the legacy InkDeck repository
+//      (desktop: C:\Users\isman\Documents\trmnl like server & GitHub: Tourettes99/InkDeck).
+//      Any attempt to push features, new plugins, refactors, performance upgrades,
+//      or non-bugfix improvements to legacy InkDeck is REFUSED and logged!
+// ============================================================================
+
+pub const LEGACY_DESKTOP_PATH: str = "C:\\Users\\isman\\Documents\\trmnl like server"
+pub const LEGACY_GITHUB_REPO: str = "Tourettes99/InkDeck"
+
+pub struct SyncAuditEntry {
+    ts: u64
+    target_file: str
+    change_kind: str
+    allowed: bool
+    reason: str
+    summary: str
+}
+
+pub struct BloodInkMcp {
+    audit_log: Vec<SyncAuditEntry>
+    canvas: Canvas
+    scratch: EncoderScratch
+    legacy_path: str
+    legacy_repo: str
+}
+
+pub fn make_bloodink_mcp() -> BloodInkMcp {
+    BloodInkMcp {
+        audit_log: Vec.new<SyncAuditEntry>(),
+        canvas: make_canvas(244u8),
+        scratch: make_encoder_scratch(),
+        legacy_path: LEGACY_DESKTOP_PATH,
+        legacy_repo: LEGACY_GITHUB_REPO,
+    }
+}
+
+priv fn mcp_jstr(mut b: std.bytes.Bytes, s: str) {
+    std.json.push_str_with(mut b, s, std.json.PutStrOptions {})
+}
+
+priv fn contains_ci(haystack: str, needle: str) -> bool {
+    // Lowercase ASCII scan without heap allocations
+    let hn = haystack.len()
+    let nn = needle.len()
+    if nn == 0u64 { return true }
+    if nn > hn { return false }
+    let i: u64 = 0u64
+    while i + nn <= hn {
+        let ok = true
+        for j in 0u64..nn {
+            let hc = haystack.byte(i + j)
+            let nc = needle.byte(j)
+            let hl = if hc >= 65u8 && hc <= 90u8 { hc + 32u8 } else { hc }
+            let nl = if nc >= 65u8 && nc <= 90u8 { nc + 32u8 } else { nc }
+            if hl != nl { ok = false; break }
+        }
+        if ok { return true }
+        i = i + 1u64
+    }
+    false
+}
+
+// Strict policy classifier: ONLY genuine bug fixes may touch legacy InkDeck.
+// Features, new plugins, improvements, refactors, upgrades, optimizations, or
+// rewriting legacy files into new architectures are BLOCKED.
+pub fn classify_legacy_sync(change_kind: str, summary: str, target_file: str) -> (bool, str) {
+    if change_kind != "bugfix" {
+        return (false, "BLOCKED: legacy InkDeck accepts ONLY change_kind='bugfix' (got '${change_kind}'). Put features/improvements in BloodInk.")
+    }
+    if summary.trim().len() < 8u64 {
+        return (false, "BLOCKED: bug_summary is too short; describe the concrete bug being fixed.")
+    }
+    if target_file.contains("..") {
+        return (false, "BLOCKED: path traversal rejected in target_file.")
+    }
+    if target_file.ends_with(".blood") {
+        return (false, "BLOCKED: legacy InkDeck must not receive .blood feature ports; bugfix existing legacy files only.")
+    }
+
+    let forbidden = [
+        "new feature",
+        "add feature",
+        "new plugin",
+        "add plugin",
+        "refactor",
+        "rewrite",
+        "redesign",
+        "upgrade",
+        "optimize",
+        "improve",
+        "improvement",
+        "enhancement",
+        "migrate",
+        "port to blood",
+        "bloodink",
+        "theme studio",
+        "new endpoint",
+        "add api",
+    ]
+    for i in 0u64..forbidden.len() {
+        if contains_ci(summary, forbidden[i]) {
+            return (false, "BLOCKED: summary contains non-bugfix keyword '${forbidden[i]}'. Legacy InkDeck is bugfix-frozen.")
+        }
+    }
+
+    let bug_signals = [
+        "fix",
+        "bug",
+        "crash",
+        "null",
+        "overflow",
+        "typo",
+        "race",
+        "leak",
+        "broken",
+        "error",
+        "panic",
+        "incorrect",
+        "wrong",
+        "regression",
+        "timeout",
+    ]
+    let has_signal = false
+    for i in 0u64..bug_signals.len() {
+        if contains_ci(summary, bug_signals[i]) {
+            has_signal = true
+            break
+        }
+    }
+    if !has_signal {
+        return (false, "BLOCKED: summary must clearly identify a bug/defect (e.g. fix, bug, crash, race, regression, error).")
+    }
+
+    (true, "ALLOWED: verified bugfix-only change permitted for legacy InkDeck desktop & GitHub sync.")
+}
+
+priv fn rpc_text(id_raw: str, text: str, is_err: bool) -> str {
+    let b = std.bytes.Bytes.with_capacity(text.len() + 192u64)
+    b.push_str("{\"jsonrpc\":\"2.0\",\"id\":")
+    b.push_str(id_raw)
+    b.push_str(",\"result\":{\"content\":[{\"type\":\"text\",\"text\":")
+    mcp_jstr(mut b, text)
+    b.push_str("}]")
+    if is_err { b.push_str(",\"isError\":true") }
+    b.push_str("}}")
+    b.to_str() ?? ""
+}
+
+priv fn rpc_err(id_raw: str, code: i64, msg: str) -> str {
+    let b = std.bytes.Bytes.with_capacity(msg.len() + 128u64)
+    b.push_str("{\"jsonrpc\":\"2.0\",\"id\":")
+    b.push_str(id_raw)
+    b.push_str(",\"error\":{\"code\":")
+    b.push_i64(code)
+    b.push_str(",\"message\":")
+    mcp_jstr(mut b, msg)
+    b.push_str("}}")
+    b.to_str() ?? ""
+}
+
+pub fn mcp_tools_json(id_raw: str) -> str {
+    let b = std.bytes.Bytes.with_capacity(4096u64)
+    b.push_str("{\"jsonrpc\":\"2.0\",\"id\":")
+    b.push_str(id_raw)
+    b.push_str(",\"result\":{\"tools\":[")
+    b.push_str("{\"name\":\"bloodink_status\",\"description\":\"Show BloodInk v2.0.0 runtime, plugin count, firmware version, and legacy bugfix-sync target info.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},")
+    b.push_str("{\"name\":\"bloodink_list_plugins\",\"description\":\"List all 17 pure-Blood InkDeck plugins and their adaptive profiles.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},")
+    b.push_str("{\"name\":\"bloodink_render_plugin\",\"description\":\"Render any of the 17 plugins in pure Blood (800x480) and return CRC32, SHA-256, adaptive profile, and ink coverage.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"plugin_id\":{\"type\":\"string\"},\"seed\":{\"type\":\"integer\",\"default\":20261231}},\"required\":[\"plugin_id\"]}},")
+    b.push_str("{\"name\":\"bloodink_firmware_info\",\"description\":\"Inspect BloodInk Firmware v2.0.0 improvements vs InkDeck v1.1.1 and TRMNL OG pinout.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},")
+    b.push_str("{\"name\":\"bloodink_classify_change\",\"description\":\"Check whether a proposed change passes the strict BUGFIX-ONLY guardrail for syncing to legacy InkDeck (desktop & GitHub).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"change_kind\":{\"type\":\"string\"},\"summary\":{\"type\":\"string\"},\"target_file\":{\"type\":\"string\"}},\"required\":[\"change_kind\",\"summary\",\"target_file\"]}},")
+    b.push_str("{\"name\":\"bloodink_sync_bugfix_to_legacy\",\"description\":\"STRICT GUARDED TOOL: apply a verified bugfix ONLY to legacy InkDeck desktop (C:\\\\Users\\\\isman\\\\Documents\\\\trmnl like server) and optionally commit/push to GitHub (Tourettes99/InkDeck). Features, refactors, upgrades, and improvements are strictly BLOCKED.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"change_kind\":{\"type\":\"string\"},\"bug_summary\":{\"type\":\"string\"},\"target_file\":{\"type\":\"string\"},\"find_text\":{\"type\":\"string\"},\"replace_text\":{\"type\":\"string\"},\"dry_run\":{\"type\":\"boolean\",\"default\":true},\"push_github\":{\"type\":\"boolean\",\"default\":false}},\"required\":[\"change_kind\",\"bug_summary\",\"target_file\",\"find_text\",\"replace_text\"]}},")
+    b.push_str("{\"name\":\"bloodink_sync_audit_log\",\"description\":\"Return the audit log of accepted bugfixes and blocked non-bugfix legacy sync attempts.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}")
+    b.push_str("]}}")
+    b.to_str() ?? ""
+}
+
+pub fn mcp_handle_line(mut m: BloodInkMcp, line: str) -> Option<str> needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let trimmed = line.trim()
+    if trimmed.len() == 0u64 { return .None }
+    let parsed: Option<std.json.Value> = try { .Some(std.json.decode<std.json.Value>(trimmed)?) } catch { _ => .None }
+    let .Some(req) = parsed else {
+        return .Some(rpc_err("null", -32700i64, "Parse error"))
+    }
+    let method = jv_str(req, "method") ?? ""
+    let id_raw = match req.get_view("id") {
+        .Some(v) => std.json.encode(v),
+        .None => "null",
+    }
+    if method == "notifications/initialized" || method == "initialized" {
+        return .None
+    }
+    if method == "initialize" {
+        return .Some("{\"jsonrpc\":\"2.0\",\"id\":${id_raw},\"result\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"bloodink-mcp\",\"version\":\"${BLOODINK_VERSION}\"}}}")
+    }
+    if method == "ping" {
+        return .Some("{\"jsonrpc\":\"2.0\",\"id\":${id_raw},\"result\":{}}")
+    }
+    if method == "tools/list" {
+        return .Some(mcp_tools_json(id_raw))
+    }
+    if method != "tools/call" {
+        return .Some(rpc_err(id_raw, -32601i64, "Method not found: ${method}"))
+    }
+
+    let params_opt = req.get_view("params")
+    let .Some(params) = params_opt else {
+        return .Some(rpc_err(id_raw, -32602i64, "Missing params"))
+    }
+    let tool = jv_str(params, "name") ?? ""
+    let args_opt = params.get_view("arguments")
+
+    if tool == "bloodink_status" {
+        let all = all_plugin_manifests()
+        let txt = "{\"name\":\"BloodInk\",\"version\":\"${BLOODINK_VERSION}\",\"firmwareVersion\":\"${BLOODINK_FW_VERSION}\",\"pluginsCount\":${all.len()},\"pureBlood\":true,\"legacyDesktop\":\"${m.legacy_path}\",\"legacyGithub\":\"${m.legacy_repo}\",\"legacySyncPolicy\":\"BUGFIX_ONLY\",\"auditEntries\":${m.audit_log.len()}}"
+        return .Some(rpc_text(id_raw, txt, false))
+    }
+    if tool == "bloodink_list_plugins" {
+        let all = all_plugin_manifests()
+        let b = std.bytes.Bytes.with_capacity(2048u64)
+        b.push_str("{\"plugins\":[")
+        for i in 0u64..all.len() {
+            if i > 0u64 { b.push_byte(44u8) }
+            b.push_str("{\"id\":")
+            mcp_jstr(mut b, all[i].id)
+            b.push_str(",\"name\":")
+            mcp_jstr(mut b, all[i].name)
+            b.push_str(",\"mode\":")
+            mcp_jstr(mut b, all[i].nominal_mode)
+            b.push_str(",\"profile\":")
+            mcp_jstr(mut b, all[i].profile_hint)
+            b.push_str(",\"refreshSeconds\":${all[i].refresh_seconds}}")
+        }
+        b.push_str("]}")
+        return .Some(rpc_text(id_raw, b.to_str() ?? "{}", false))
+    }
+    if tool == "bloodink_render_plugin" {
+        let pid = match args_opt { .Some(a) => jv_str(a, "plugin_id") ?? "voxel-forest-weather", .None => "voxel-forest-weather" }
+        let seed = match args_opt { .Some(a) => jv_u64(a, "seed") ?? 20261231u64, .None => 20261231u64 }
+        let ctx = default_render_ctx(pid)
+        ctx.seed = seed
+        match render_plugin_frame(ctx, INKD_REFRESH_AUTO, mut m.canvas, mut m.scratch) {
+            .Some((enc, rep)) => {
+                let txt = "{\"ok\":true,\"pluginId\":\"${pid}\",\"bpp\":${enc.bpp},\"bytes\":${enc.inkd_bytes.len()},\"crc32\":${enc.crc32},\"hash\":\"${enc.hash_hex}\",\"profile\":\"${rep.profile}\",\"algorithm\":\"${rep.algorithm}\",\"confidence\":${rep.confidence},\"elapsedUs\":${rep.elapsed_us},\"blackPct\":${enc.black_pct}}"
+                return .Some(rpc_text(id_raw, txt, false))
+            }
+            .None => return .Some(rpc_text(id_raw, "{\"ok\":false,\"error\":\"unknown_plugin:${pid}\"}", true)),
+        }
+    }
+    if tool == "bloodink_firmware_info" {
+        return .Some(rpc_text(id_raw, firmware_comparison_json(), false))
+    }
+    if tool == "bloodink_classify_change" {
+        let ck = match args_opt { .Some(a) => jv_str(a, "change_kind") ?? "", .None => "" }
+        let sm = match args_opt { .Some(a) => jv_str(a, "summary") ?? "", .None => "" }
+        let tf = match args_opt { .Some(a) => jv_str(a, "target_file") ?? "", .None => "" }
+        let (ok, reason) = classify_legacy_sync(ck, sm, tf)
+        let allowed_s = if ok { "true" } else { "false" }
+        let b = std.bytes.Bytes.with_capacity(256u64)
+        b.push_str("{\"allowed\":${allowed_s},\"policy\":\"BUGFIX_ONLY\",\"reason\":")
+        mcp_jstr(mut b, reason)
+        b.push_str("}")
+        return .Some(rpc_text(id_raw, b.to_str() ?? "{}", !ok))
+    }
+    if tool == "bloodink_sync_bugfix_to_legacy" {
+        let ck = match args_opt { .Some(a) => jv_str(a, "change_kind") ?? "", .None => "" }
+        let sm = match args_opt { .Some(a) => jv_str(a, "bug_summary") ?? "", .None => "" }
+        let tf = match args_opt { .Some(a) => jv_str(a, "target_file") ?? "", .None => "" }
+        let find_t = match args_opt { .Some(a) => jv_str(a, "find_text") ?? "", .None => "" }
+        let rep_t = match args_opt { .Some(a) => jv_str(a, "replace_text") ?? "", .None => "" }
+        let dry_run = match args_opt { .Some(a) => jv_bool(a, "dry_run") ?? true, .None => true }
+        let push_gh = match args_opt { .Some(a) => jv_bool(a, "push_github") ?? false, .None => false }
+
+        let (ok, reason) = classify_legacy_sync(ck, sm, tf)
+        m.audit_log.push(SyncAuditEntry {
+            ts: std.sys.Clock.now(),
+            target_file: tf.clone(),
+            change_kind: ck.clone(),
+            allowed: ok,
+            reason: reason.clone(),
+            summary: sm.clone(),
+        })
+        if !ok {
+            let b = std.bytes.Bytes.with_capacity(256u64)
+            b.push_str("{\"ok\":false,\"blocked\":true,\"policy\":\"BUGFIX_ONLY\",\"reason\":")
+            mcp_jstr(mut b, reason)
+            b.push_str("}")
+            return .Some(rpc_text(id_raw, b.to_str() ?? "{}", true))
+        }
+        if dry_run {
+            let b = std.bytes.Bytes.with_capacity(256u64)
+            b.push_str("{\"ok\":true,\"dryRun\":true,\"targetFile\":")
+            mcp_jstr(mut b, tf)
+            b.push_str(",\"legacyDesktop\":")
+            mcp_jstr(mut b, m.legacy_path)
+            b.push_str(",\"legacyGithub\":")
+            mcp_jstr(mut b, m.legacy_repo)
+            b.push_str(",\"reason\":")
+            mcp_jstr(mut b, reason)
+            b.push_str("}")
+            return .Some(rpc_text(id_raw, b.to_str() ?? "{}", false))
+        }
+        if find_t.len() == 0u64 {
+            return .Some(rpc_text(id_raw, "{\"ok\":false,\"error\":\"find_text_empty\"}", true))
+        }
+        let full_path = "${m.legacy_path}\\${tf}"
+        let orig_opt: Option<str> = try { .Some(std.sys.Fs.read_text(full_path)?) } catch { _ => .None }
+        let .Some(orig) = orig_opt else {
+            return .Some(rpc_text(id_raw, "{\"ok\":false,\"error\":\"target_file_not_found\"}", true))
+        }
+        if !orig.contains(find_t) {
+            return .Some(rpc_text(id_raw, "{\"ok\":false,\"error\":\"find_text_not_found_in_target\"}", true))
+        }
+        let updated = orig.replace(find_t, rep_t)
+        let saved = try { std.sys.write_text(full_path, updated)?; true } catch { _ => false }
+        if !saved {
+            return .Some(rpc_text(id_raw, "{\"ok\":false,\"error\":\"write_failed\"}", true))
+        }
+        let gh_status = "skipped"
+        if push_gh {
+            let gh_cmd = std.sys.command("git -C \"${m.legacy_path}\\InkDeck\" add -A && git -C \"${m.legacy_path}\\InkDeck\" commit -m \"fix: ${sm}\" && git -C \"${m.legacy_path}\\InkDeck\" push")
+            let pushed = try { let _o = std.sys.Process.run(gh_cmd)?; true } catch { _ => false }
+            gh_status = if pushed { "pushed" } else { "push_failed" }
+        }
+        return .Some(rpc_text(id_raw, "{\"ok\":true,\"applied\":true,\"targetFile\":\"${tf}\",\"github\":\"${gh_status}\"}", false))
+    }
+    if tool == "bloodink_sync_audit_log" {
+        let b = std.bytes.Bytes.with_capacity(2048u64)
+        b.push_str("{\"policy\":\"BUGFIX_ONLY\",\"entries\":[")
+        for i in 0u64..m.audit_log.len() {
+            if i > 0u64 { b.push_byte(44u8) }
+            let e = m.audit_log[i]
+            let al = if e.allowed { "true" } else { "false" }
+            b.push_str("{\"target\":")
+            mcp_jstr(mut b, e.target_file)
+            b.push_str(",\"kind\":")
+            mcp_jstr(mut b, e.change_kind)
+            b.push_str(",\"allowed\":${al},\"summary\":")
+            mcp_jstr(mut b, e.summary)
+            b.push_str(",\"reason\":")
+            mcp_jstr(mut b, e.reason)
+            b.push_str("}")
+        }
+        b.push_str("]}")
+        return .Some(rpc_text(id_raw, b.to_str() ?? "{}", false))
+    }
+    .Some(rpc_err(id_raw, -32601i64, "Unknown tool: ${tool}"))
+}
+
+pub fn run_mcp_stdio() -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let srv = make_bloodink_mcp()
+    let reader = std.io.StdinLineReader.new(std.io.Options.default())
+    let writer = std.io.StdoutWriter.new()
+    while true {
+        let next_opt: Option<str> = try { reader.next_line()? } catch { _ => .None }
+        let .Some(line) = next_opt else { break }
+        if mcp_handle_line(mut srv, line) is .Some(resp) {
+            let _w1 = try { writer.write_str("${resp}\n")? } catch { _ => break }
+            let _w2 = try { writer.flush()? } catch { _ => break }
+        }
+    }
+    0u8
+}

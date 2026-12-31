@@ -1,0 +1,94 @@
+namespace bloodink
+
+// ============================================================================
+// BloodInk Embedded Web Studio UI & Mobile Companion Pages (100% Pure Blood)
+// Zero external HTML/CSS/JS files on disk — served straight from memory!
+// Routes: /, /profiles, /gallery, /timeline, /calendar, /inspiration, /saved,
+//         /sketch, /themes, /recharge, /health, /backup, /settings,
+//         /done, /intake, /cards
+// ============================================================================
+
+pub fn studio_shell_html(active_route: str, title: str, body_html: str, st: AppState) -> str {
+    let is_light = st.theme == "light"
+    let bg = if is_light { "#f4f3ee" } else { "#0f0d13" }
+    let card = if is_light { "#ffffff" } else { "#1a1721" }
+    let ink = if is_light { "#141413" } else { "#f2f0f5" }
+    let muted = if is_light { "#5c5a56" } else { "#9c96a8" }
+    let border = if is_light { "#d8d5cc" } else { "#2e2938" }
+    let accent = "#be123c"
+    "<!doctype html><html lang=\"${st.language}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>BloodInk — ${title}</title><style>*{box-sizing:border-box}body{margin:0;background:${bg};color:${ink};font-family:system-ui,-apple-system,Segoe UI,sans-serif}header{display:flex;align-items:center;justify-content:space-between;padding:12px 20px;border-bottom:1px solid ${border};background:${card};position:sticky;top:0;z-index:10}.brand{font-weight:800;letter-spacing:-0.02em;display:flex;gap:8px;align-items:center}.dot{width:10px;height:10px;border-radius:99px;background:${accent}}nav{display:flex;flex-wrap:wrap;gap:6px;padding:10px 20px;border-bottom:1px solid ${border};background:${bg}}nav a{color:${muted};text-decoration:none;font-size:13px;font-weight:600;padding:5px 10px;border-radius:8px;border:1px solid transparent}nav a:hover,nav a.on{color:${ink};border-color:${border};background:${card}}main{max-width:1180px;margin:0 auto;padding:22px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}.card{background:${card};border:1px solid ${border};border-radius:14px;padding:16px}.frame{width:100%;max-width:800px;aspect-ratio:800/480;border:2px solid ${border};border-radius:8px;background:#f4f3ee;display:block;image-rendering:pixelated}.btn{background:${accent};color:#fff;border:none;padding:8px 14px;border-radius:8px;font-weight:700;cursor:pointer;font-size:13px}.btn.sec{background:transparent;color:${ink};border:1px solid ${border}}.pill{display:inline-block;padding:3px 9px;border-radius:99px;font-size:11px;font-weight:700;background:${border};color:${ink}}.muted{color:${muted};font-size:13px}table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid ${border};text-align:left;font-size:13px}</style></head><body><header><div class=\"brand\"><span class=\"dot\"></span>BloodInk v${BLOODINK_VERSION} <span class=\"pill\">100% PURE .BLOOD</span></div><div class=\"muted\">Active: <b>${st.active_plugin_id}</b> &middot; FW v${BLOODINK_FW_VERSION} &middot; Route: ${active_route}</div></header><nav><a href=\"/\" class=\"${if active_route == "/" { "on" } else { "" }}\">Studio</a><a href=\"/profiles\">Profiles</a><a href=\"/gallery\">Gallery</a><a href=\"/timeline\">Timeline</a><a href=\"/calendar\">Calendar</a><a href=\"/inspiration\">Inspiration</a><a href=\"/saved\">Saved</a><a href=\"/sketch\">Sketchpad</a><a href=\"/themes\">Themes</a><a href=\"/recharge\">Recharge</a><a href=\"/health\">Health</a><a href=\"/backup\">Backup</a><a href=\"/settings\">Settings</a><a href=\"/done\">Done</a><a href=\"/intake\">Intake</a><a href=\"/cards\">Cards</a></nav><main>${body_html}</main></body></html>"
+}
+
+pub fn render_studio_page(route: str, st: AppState) -> str {
+    if route == "/" {
+        let all = all_plugin_manifests()
+        let b = std.bytes.Bytes.with_capacity(4096u64)
+        b.push_str("<div style=\"display:grid;grid-template-columns:1.5fr 1fr;gap:18px;align-items:start\">")
+        b.push_str("<div class=\"card\"><h2 style=\"margin:0 0 10px\">Live 1:1 E-Paper Preview (800&times;480)</h2><img id=\"prev\" class=\"frame\" src=\"/api/preview/current.png\" alt=\"E-Paper Preview\"><div style=\"display:flex;gap:8px;flex-wrap:wrap;margin-top:12px\"><button class=\"btn\" onclick=\"act('/api/playlist/step?dir=prev')\">Prev</button><button class=\"btn\" onclick=\"act('/api/playlist/step?dir=next')\">Next</button><button class=\"btn\" onclick=\"act('/api/plugins/${st.active_plugin_id}/render')\">Re-render</button><button class=\"btn sec\" onclick=\"act('/api/device/clean')\">Clean Display</button><button class=\"btn sec\" onclick=\"toggleRaw()\">Raw / E-Ink</button></div><p class=\"muted\" id=\"msg\" style=\"margin-top:8px\">Zero Chromium &middot; Zero Node.js &middot; Pure Blood adaptive encoder active.</p></div>")
+        b.push_str("<div class=\"card\"><h3 style=\"margin:0 0 10px\">17 Pure-Blood Plugins</h3><div style=\"display:grid;gap:6px;max-height:480px;overflow:auto\">")
+        for i in 0u64..all.len() {
+            let p = all[i]
+            let mark = if p.id == st.active_plugin_id { " *" } else { "" }
+            b.push_str("<div style=\"display:flex;justify-content:space-between;align-items:center;border:1px solid rgba(128,128,128,0.2);padding:7px 10px;border-radius:8px\"><div><b style=\"font-size:13px\">${p.name}${mark}</b><div class=\"muted\">${p.nominal_mode} &middot; ${p.profile_hint}</div></div><button class=\"btn sec\" onclick=\"show('${p.id}')\">Show</button></div>")
+        }
+        b.push_str("</div></div></div><script>let raw=false;async function act(u){let r=await fetch(u,{method:'POST'});let j=await r.json();document.getElementById('msg').textContent=JSON.stringify(j);document.getElementById('prev').src='/api/preview/current.png?t='+Date.now();}async function show(id){await act('/api/plugins/'+id+'/activate');}function toggleRaw(){raw=!raw;document.getElementById('prev').src=(raw?'/api/plugins/${st.active_plugin_id}/raw.png':'/api/preview/current.png')+'?t='+Date.now();}</script>")
+        return studio_shell_html("/", "Studio", b.to_str() ?? "", st)
+    }
+    if route == "/gallery" {
+        let all = all_plugin_manifests()
+        let b = std.bytes.Bytes.with_capacity(4096u64)
+        b.push_str("<h2>Plugin Gallery (All 17 Pure-Blood Plugins)</h2><div class=\"grid\">")
+        for i in 0u64..all.len() {
+            let p = all[i]
+            b.push_str("<div class=\"card\"><img class=\"frame\" loading=\"lazy\" src=\"/api/plugins/${p.id}/preview.png\" alt=\"${p.name}\"><div style=\"margin-top:8px;display:flex;justify-content:space-between;align-items:center\"><b>${p.name}</b><span class=\"pill\">${p.nominal_mode}</span></div><p class=\"muted\">${p.description}</p></div>")
+        }
+        b.push_str("</div>")
+        return studio_shell_html("/gallery", "Gallery", b.to_str() ?? "", st)
+    }
+    if route == "/done" {
+        let b = std.bytes.Bytes.with_capacity(2048u64)
+        b.push_str("<div class=\"card\"><h2>Completed Tasks Companion</h2><form onsubmit=\"return addDone(event)\" style=\"display:flex;gap:8px;margin-bottom:14px\"><input id=\"dt\" placeholder=\"Task finished...\" style=\"flex:1;padding:10px;border-radius:8px;border:1px solid #666\"><button class=\"btn\">Log Done</button></form><ul id=\"dl\">")
+        for i in 0u64..st.done_items.len() {
+            let it = st.done_items[i]
+            b.push_str("<li><b>[${it.category}]</b> ${it.title}</li>")
+        }
+        b.push_str("</ul></div><script>async function addDone(e){e.preventDefault();let t=document.getElementById('dt').value;if(!t)return;await fetch('/api/done',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:t,category:'TASK'})});location.reload();}</script>")
+        return studio_shell_html("/done", "Done Log", b.to_str() ?? "", st)
+    }
+    if route == "/intake" {
+        let b = std.bytes.Bytes.with_capacity(2048u64)
+        b.push_str("<h2>Daily Counters Companion</h2><div class=\"grid\">")
+        for i in 0u64..st.intake_boxes.len() {
+            let bx = st.intake_boxes[i]
+            b.push_str("<div class=\"card\"><h3>${bx.label}</h3><div style=\"font-size:40px;font-weight:800\">${bx.count}</div><div style=\"display:flex;gap:8px;margin-top:8px\"><button class=\"btn\" onclick=\"bump('${bx.id}',1)\">+1</button><button class=\"btn sec\" onclick=\"bump('${bx.id}',-1)\">-1</button></div></div>")
+        }
+        b.push_str("</div><script>async function bump(id,d){await fetch('/api/intake/bump',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id,delta:d})});location.reload();}</script>")
+        return studio_shell_html("/intake", "Daily Intake", b.to_str() ?? "", st)
+    }
+    if route == "/cards" {
+        return studio_shell_html("/cards", "Acrylic Weather Cards", "<div class=\"card\"><h2>Acrylic Weather Cards &mdash; Daily Pack</h2><p class=\"muted\">Packs opened: <b>${st.card_packs_opened}</b></p><img class=\"frame\" src=\"/api/plugins/acrylic-weather-cards/preview.png\"><div style=\"margin-top:12px\"><button class=\"btn\" onclick=\"fetch('/api/cards/open-pack',{method:'POST'}).then(()=>location.reload())\">Open 5-Card Pack</button></div></div>", st)
+    }
+    if route == "/health" {
+        let b = std.bytes.Bytes.with_capacity(2048u64)
+        b.push_str("<div class=\"card\"><h2>Device Health &amp; Telemetry Log</h2><p class=\"muted\">Total renders: <b>${st.total_renders}</b> &middot; Unchanged skips: <b>${st.unchanged_skips}</b></p><table><tr><th>Type</th><th>Message</th></tr>")
+        for i in 0u64..st.health_log.len() {
+            let ev = st.health_log[i]
+            b.push_str("<tr><td><span class=\"pill\">${ev.kind}</span></td><td>${ev.message}</td></tr>")
+        }
+        b.push_str("</table></div>")
+        return studio_shell_html("/health", "Health", b.to_str() ?? "", st)
+    }
+    if route == "/recharge" {
+        let empty_r: [ScheduleRule] = []
+        let empty_p: [PowerProfile] = []
+        let pwr = estimate_battery_7day(st.global_power, 80u32, empty_r, empty_p)
+        return studio_shell_html("/recharge", "Recharge Planner", "<div class=\"card\"><h2>7-Day Physics Battery Estimator</h2><p>Estimated full charge runtime: <b>${pwr.full_charge_days.to_u32()} days</b></p><p>Wakes/day: <b>${pwr.wakes_per_day.to_u32()}</b> &middot; Savings vs 5m 24/7: <b>${pwr.savings_pct.to_u32()}%</b></p><a class=\"btn\" href=\"/api/recharge/reminder.ics\">Download .ics Reminder</a></div>", st)
+    }
+    if route == "/themes" {
+        return studio_shell_html("/themes", "Theme Studio", "<div class=\"card\"><h2>Theme Studio</h2><p class=\"muted\">Current theme: <b>${st.theme}</b> &middot; Language: <b>${st.language}</b></p><div style=\"display:flex;gap:8px\"><button class=\"btn\" onclick=\"setT('dark')\">Dark Mode</button><button class=\"btn sec\" onclick=\"setT('light')\">Light Mode</button><button class=\"btn sec\" onclick=\"setL('en')\">EN</button><button class=\"btn sec\" onclick=\"setL('da')\">DA</button></div></div><script>async function setT(t){await fetch('/api/settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({theme:t})});location.reload();}async function setL(l){await fetch('/api/settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({language:l})});location.reload();}</script>", st)
+    }
+    if route == "/sketch" {
+        return studio_shell_html("/sketch", "Sketchpad", "<div class=\"card\"><h2>800&times;480 E-Paper Plugin Sketchpad</h2><canvas id=\"cv\" width=\"800\" height=\"480\" style=\"border:2px solid #888;background:#f4f3ee;max-width:100%;cursor:crosshair\"></canvas><div style=\"margin-top:10px;display:flex;gap:8px\"><button class=\"btn\" onclick=\"c.clearRect(0,0,800,480)\">Clear</button><button class=\"btn sec\" onclick=\"col='#121212'\">Black</button><button class=\"btn sec\" onclick=\"col='#60605e'\">Dark Gray</button><button class=\"btn sec\" onclick=\"col='#aeada9'\">Light Gray</button></div></div><script>const cv=document.getElementById('cv'),c=cv.getContext('2d');let d=false,col='#121212';cv.onpointerdown=e=>{d=true;c.beginPath();c.moveTo(e.offsetX,e.offsetY)};cv.onpointermove=e=>{if(!d)return;c.strokeStyle=col;c.lineWidth=3;c.lineTo(e.offsetX,e.offsetY);c.stroke()};window.onpointerup=()=>d=false;</script>", st)
+    }
+    studio_shell_html(route, route, "<div class=\"card\"><h2>BloodInk ${route}</h2><p class=\"muted\">100% pure Blood native route backed by REST API. Firmware v${BLOODINK_FW_VERSION} | Server v${BLOODINK_VERSION}.</p><p><a class=\"btn\" href=\"/api/status\">Inspect JSON API</a></p></div>", st)
+}

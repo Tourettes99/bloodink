@@ -1,0 +1,238 @@
+namespace bloodink
+
+// ============================================================================
+// BloodInk Fair-Deck Rotation Engine (100% Pure Blood)
+// Guarantees every plugin in every playlist receives equal screen time across
+// days and booking windows without resetting to #1 or repeating back-to-back.
+// ============================================================================
+
+pub struct ShownRecord {
+    plugin_id: str
+    last_ts: u64
+    count: u32
+}
+
+pub struct PlaylistRotation {
+    cycle: u32
+    mode: str // "fair-deck" | "round-robin"
+    queue: Vec<str>
+    seen_in_cycle: Vec<str>
+    last_plugin_id: str
+    history: Vec<ShownRecord>
+}
+
+pub struct RotationSummary {
+    cycle: u32
+    mode: str
+    total: u64
+    seen_count: u64
+    remaining: u64
+    coverage_pct: u32
+    fairness_pct: u32
+    next_plugin_id: str
+}
+
+pub fn make_rotation() -> PlaylistRotation {
+    PlaylistRotation {
+        cycle: 1u32,
+        mode: "fair-deck",
+        queue: Vec.new<str>(),
+        seen_in_cycle: Vec.new<str>(),
+        last_plugin_id: "",
+        history: Vec.new<ShownRecord>(),
+    }
+}
+
+priv fn find_record_idx(r: PlaylistRotation, plugin_id: str) -> Option<u64> {
+    for i in 0u64..r.history.len() {
+        if r.history[i].plugin_id == plugin_id { return .Some(i) }
+    }
+    .None
+}
+
+priv fn shown_count(r: PlaylistRotation, plugin_id: str) -> u32 {
+    match find_record_idx(r, plugin_id) {
+        .Some(i) => r.history[i].count,
+        .None => 0u32,
+    }
+}
+
+priv fn shown_ts(r: PlaylistRotation, plugin_id: str) -> u64 {
+    match find_record_idx(r, plugin_id) {
+        .Some(i) => r.history[i].last_ts,
+        .None => 0u64,
+    }
+}
+
+priv fn vec_contains_str(vs: [str], needle: str) -> bool {
+    for i in 0u64..vs.len() {
+        if vs[i] == needle { return true }
+    }
+    false
+}
+
+priv fn filter_valid(src: [str], valid_ids: [str]) -> Vec<str> {
+    let out = Vec.new<str>()
+    for i in 0u64..src.len() {
+        if vec_contains_str(valid_ids, src[i]) {
+            out.push(src[i].clone())
+        }
+    }
+    out
+}
+
+priv fn sort_by_least_shown(mut ids: Vec<str>, r: PlaylistRotation) {
+    let n = ids.len()
+    if n < 2u64 { return }
+    for i in 0u64..n {
+        for j in (i + 1u64)..n {
+            let ta = shown_ts(r, ids[i])
+            let tb = shown_ts(r, ids[j])
+            let ca = shown_count(r, ids[i])
+            let cb = shown_count(r, ids[j])
+            let swap = if ta != tb { tb < ta } else { cb < ca }
+            if swap {
+                let tmp = ids[i].clone()
+                ids[i] = ids[j].clone()
+                ids[j] = tmp
+            }
+        }
+    }
+}
+
+pub fn sync_deck(mut r: PlaylistRotation, valid_ids: [str], global_mode: str) {
+    let eff_mode = if r.mode == "round-robin" || r.mode == "fair-deck" { r.mode } else { global_mode }
+    r.queue = filter_valid(r.queue.view_of(), valid_ids)
+    r.seen_in_cycle = filter_valid(r.seen_in_cycle.view_of(), valid_ids)
+
+    if valid_ids.len() == 0u64 {
+        r.queue.clear()
+        return
+    }
+
+    // Promote newly added plugins to the front (unseen-ever first)
+    let newly = Vec.new<str>()
+    for i in 0u64..valid_ids.len() {
+        let id = valid_ids[i]
+        if !vec_contains_str(r.queue.view_of(), id) && !vec_contains_str(r.seen_in_cycle.view_of(), id) {
+            newly.push(id.clone())
+        }
+    }
+    if newly.len() > 0u64 {
+        sort_by_least_shown(mut newly, r)
+        for i in 0u64..r.queue.len() {
+            newly.push(r.queue[i].clone())
+        }
+        r.queue = newly
+    }
+
+    if r.queue.len() == 0u64 {
+        if r.seen_in_cycle.len() > 0u64 {
+            r.cycle = r.cycle + 1u32
+        }
+        r.seen_in_cycle.clear()
+        let fresh = Vec.new<str>()
+        for i in 0u64..valid_ids.len() {
+            fresh.push(valid_ids[i].clone())
+        }
+        if eff_mode == "round-robin" {
+            let last_idx: Option<u64> = .None
+            for i in 0u64..fresh.len() {
+                if fresh[i] == r.last_plugin_id { last_idx = .Some(i) }
+            }
+            if last_idx is .Some(li) {
+                let rot = Vec.new<str>()
+                for i in (li + 1u64)..fresh.len() { rot.push(fresh[i].clone()) }
+                for i in 0u64..(li + 1u64) { rot.push(fresh[i].clone()) }
+                fresh = rot
+            }
+        } else {
+            sort_by_least_shown(mut fresh, r)
+        }
+        if fresh.len() > 1u64 && r.last_plugin_id.len() > 0u64 && fresh[0u64] == r.last_plugin_id {
+            let first = fresh[0u64].clone()
+            let shifted = Vec.new<str>()
+            for i in 1u64..fresh.len() { shifted.push(fresh[i].clone()) }
+            shifted.push(first)
+            fresh = shifted
+        }
+        r.queue = fresh
+    }
+}
+
+pub fn pick_next_plugin(mut r: PlaylistRotation, valid_ids: [str], global_mode: str, consume: bool) -> str {
+    if valid_ids.len() == 0u64 { return "" }
+    sync_deck(mut r, valid_ids, global_mode)
+    if r.queue.len() == 0u64 { return valid_ids[0u64].clone() }
+    let picked = r.queue[0u64].clone()
+    if consume {
+        let rest = Vec.new<str>()
+        for i in 1u64..r.queue.len() { rest.push(r.queue[i].clone()) }
+        r.queue = rest
+        if !vec_contains_str(r.seen_in_cycle.view_of(), picked) {
+            r.seen_in_cycle.push(picked.clone())
+        }
+    }
+    picked
+}
+
+pub fn record_plugin_shown(mut r: PlaylistRotation, valid_ids: [str], plugin_id: str, ts_sec: u64) {
+    if plugin_id.len() == 0u64 { return }
+    match find_record_idx(r, plugin_id) {
+        .Some(i) => {
+            r.history[i].last_ts = ts_sec
+            r.history[i].count = r.history[i].count + 1u32
+        }
+        .None => {
+            r.history.push(ShownRecord { plugin_id: plugin_id.clone(), last_ts: ts_sec, count: 1u32 })
+        }
+    }
+    r.last_plugin_id = plugin_id.clone()
+    let filtered = Vec.new<str>()
+    for i in 0u64..r.queue.len() {
+        if r.queue[i] != plugin_id { filtered.push(r.queue[i].clone()) }
+    }
+    r.queue = filtered
+    if vec_contains_str(valid_ids, plugin_id) && !vec_contains_str(r.seen_in_cycle.view_of(), plugin_id) {
+        r.seen_in_cycle.push(plugin_id.clone())
+    }
+}
+
+pub fn reset_cycle(mut r: PlaylistRotation, valid_ids: [str], global_mode: str) {
+    r.seen_in_cycle.clear()
+    r.queue.clear()
+    r.cycle = r.cycle + 1u32
+    sync_deck(mut r, valid_ids, global_mode)
+}
+
+pub fn rotation_summary(mut r: PlaylistRotation, valid_ids: [str], global_mode: str) -> RotationSummary {
+    sync_deck(mut r, valid_ids, global_mode)
+    let total = valid_ids.len()
+    let seen: u64 = 0u64
+    let max_c: u32 = 0u32
+    let min_c: u32 = std.u32.MAX
+    for i in 0u64..total {
+        let id = valid_ids[i]
+        if vec_contains_str(r.seen_in_cycle.view_of(), id) { seen = seen + 1u64 }
+        let cnt = shown_count(r, id)
+        if cnt > max_c { max_c = cnt }
+        if cnt < min_c { min_c = cnt }
+    }
+    let fairness: u32 = 100u32
+    if total > 1u64 && max_c > 0u32 {
+        let ratio = 1.0 - (max_c - min_c).to_f64() / (max_c + 1u32).to_f64()
+        fairness = std.num.clamp((ratio * 100.0).to_u32(), 0u32, 100u32)
+    }
+    let coverage: u32 = if total > 0u64 { ((seen * 100u64) / total).to_u32() } else { 0u32 }
+    let next_id = if r.queue.len() > 0u64 { r.queue[0u64].clone() } else { "" }
+    RotationSummary {
+        cycle: r.cycle,
+        mode: r.mode.clone(),
+        total,
+        seen_count: seen,
+        remaining: r.queue.len(),
+        coverage_pct: coverage,
+        fairness_pct: fairness,
+        next_plugin_id: next_id,
+    }
+}

@@ -1,0 +1,278 @@
+namespace bloodink
+
+// ============================================================================
+// BloodInk .inkd v1 Binary Frame Protocol (100% Pure Blood)
+// Bit-for-bit compatible with InkDeck 1.0/2.0 & TRMNL OG UC8179 firmware.
+// Uses Blood std.hash.crc32 (IEEE 802.3) and std.crypto.sha256.
+// ============================================================================
+
+pub const DISPLAY_WIDTH: u64 = 800u64
+pub const DISPLAY_HEIGHT: u64 = 480u64
+pub const DISPLAY_PIXELS: u64 = 384000u64
+pub const FRAME_1BIT_SIZE: u64 = 48000u64
+pub const FRAME_2BIT_SIZE: u64 = 96000u64
+pub const INKD_HEADER_LEN: u64 = 24u64
+pub const INKD_VERSION: u8 = 1u8
+
+pub const INKD_REFRESH_AUTO: u8 = 0u8
+pub const INKD_REFRESH_FAST: u8 = 1u8
+pub const INKD_REFRESH_FULL: u8 = 2u8
+pub const INKD_REFRESH_CLEAN: u8 = 3u8
+
+pub const INKD_FLAG_FLIP180: u8 = 1u8
+pub const INKD_FLAG_DARK_GRAY_LUT: u8 = 2u8
+
+pub const BLOODINK_VERSION: str = "2.0.0"
+pub const BLOODINK_FW_VERSION: str = "2.0.0"
+
+@derive(Copy)
+pub struct InkdHeader {
+    version: u8
+    bpp: u8
+    refresh_hint: u8
+    flags: u8
+    width: u16
+    height: u16
+    payload_size: u32
+    crc32: u32
+    frame_id: u32
+}
+
+pub struct EncodedFrame {
+    hash_hex: str
+    crc32: u32
+    bpp: u8
+    frame_id: u32
+    inkd_bytes: Vec<u8>
+    payload_len: u64
+    black_pct: f64
+    dark_gray_pct: f64
+    light_gray_pct: f64
+    white_pct: f64
+}
+
+pub fn read_u16_le(buf: [u8], off: u64) -> u16 {
+    buf[off].to_u16() | (buf[off + 1u64].to_u16() << 8u16)
+}
+
+pub fn read_u32_le(buf: [u8], off: u64) -> u32 {
+    buf[off].to_u32()
+        | (buf[off + 1u64].to_u32() << 8u32)
+        | (buf[off + 2u64].to_u32() << 16u32)
+        | (buf[off + 3u64].to_u32() << 24u32)
+}
+
+pub fn write_u16_le(mut out: std.bytes.Bytes, v: u16) {
+    out.push_u16_le(v)
+}
+
+pub fn write_u32_le(mut out: std.bytes.Bytes, v: u32) {
+    out.push_u32_le(v)
+}
+
+// IEEE 802.3 CRC32 (0xEDB88320) matching TRMNL OG firmware bit-for-bit
+pub fn compute_crc32(data: [u8]) -> u32 {
+    std.hash.crc32(data)
+}
+
+pub fn hex_nibble(n: u8) -> u8 {
+    let v = n & 15u8
+    if v < 10u8 { 48u8 + v } else { 87u8 + v }
+}
+
+pub fn bytes_to_hex(data: [u8]) -> str {
+    let b = std.bytes.Bytes.with_capacity(data.len() * 2u64)
+    for i in 0u64..data.len() {
+        let byte = data[i]
+        b.push_byte(hex_nibble(byte >> 4u8))
+        b.push_byte(hex_nibble(byte & 15u8))
+    }
+    b.to_str() ?? ""
+}
+
+pub fn sha256_hex(data: [u8]) -> str {
+    let digest = std.crypto.sha256(data)
+    let b = std.bytes.Bytes.with_capacity(64u64)
+    for i in 0u64..32u64 {
+        let byte = digest[i]
+        b.push_byte(hex_nibble(byte >> 4u8))
+        b.push_byte(hex_nibble(byte & 15u8))
+    }
+    b.to_str() ?? ""
+}
+
+pub fn frame_sha256_hex(bpp: u8, payload: [u8]) -> str {
+    let h = std.crypto.Sha256.new()
+    let bpp_arr: [u8; 1] = [bpp]
+    h.update(bpp_arr)
+    h.update(payload)
+    let digest = h.finish()
+    let b = std.bytes.Bytes.with_capacity(64u64)
+    for i in 0u64..32u64 {
+        let byte = digest[i]
+        b.push_byte(hex_nibble(byte >> 4u8))
+        b.push_byte(hex_nibble(byte & 15u8))
+    }
+    b.to_str() ?? ""
+}
+
+pub fn frame_id_from_hex(hex: str) -> u32 {
+    if hex.len() < 8u64 { return 0u32 }
+    let acc: u32 = 0u32
+    for i in 0u64..8u64 {
+        let c = hex.byte(i)
+        let d: u32 = if c >= 48u8 && c <= 57u8 {
+            (c - 48u8).to_u32()
+        } else if c >= 97u8 && c <= 102u8 {
+            (c - 87u8).to_u32()
+        } else if c >= 65u8 && c <= 70u8 {
+            (c - 55u8).to_u32()
+        } else {
+            0u32
+        }
+        acc = (acc << 4u32) | d
+    }
+    acc
+}
+
+pub fn parse_inkd_header(buf: [u8]) -> Option<InkdHeader> {
+    if buf.len() < INKD_HEADER_LEN { return .None }
+    if buf[0u64] != 73u8 || buf[1u64] != 78u8 || buf[2u64] != 75u8 || buf[3u64] != 68u8 {
+        return .None
+    }
+    let version = buf[4u64]
+    let bpp = buf[5u64]
+    let refresh_hint = buf[6u64]
+    let flags = buf[7u64]
+    let width = read_u16_le(buf, 8u64)
+    let height = read_u16_le(buf, 10u64)
+    let payload_size = read_u32_le(buf, 12u64)
+    let crc32 = read_u32_le(buf, 16u64)
+    let frame_id = read_u32_le(buf, 20u64)
+
+    if version != INKD_VERSION { return .None }
+    if width.to_u64() != DISPLAY_WIDTH || height.to_u64() != DISPLAY_HEIGHT { return .None }
+    if bpp == 1u8 && payload_size.to_u64() != FRAME_1BIT_SIZE { return .None }
+    if bpp == 2u8 && payload_size.to_u64() != FRAME_2BIT_SIZE { return .None }
+    if bpp != 1u8 && bpp != 2u8 { return .None }
+
+    .Some(InkdHeader {
+        version,
+        bpp,
+        refresh_hint,
+        flags,
+        width,
+        height,
+        payload_size,
+        crc32,
+        frame_id,
+    })
+}
+
+pub fn verify_inkd_frame(frame: [u8]) -> Option<InkdHeader> {
+    let hdr_opt = parse_inkd_header(frame)
+    let .Some(hdr) = hdr_opt else { return .None }
+    let need = INKD_HEADER_LEN + hdr.payload_size.to_u64()
+    if frame.len() < need { return .None }
+    let payload = frame[INKD_HEADER_LEN..need]
+    let actual_crc = compute_crc32(payload)
+    if actual_crc != hdr.crc32 { return .None }
+    .Some(hdr)
+}
+
+// Hardware UC8179 EP75_800x480_4GRAY wire calibration:
+// Logical [0=Black, 1=DarkGray, 2=LightGray, 3=White] -> Wire [0, 2, 1, 3]
+pub fn hw_4gray_map(logical_level: u8) -> u8 {
+    let lv = logical_level & 3u8
+    if lv == 1u8 { 2u8 } else if lv == 2u8 { 1u8 } else { lv }
+}
+
+// Pack 384,000 1-bit levels (0=black, 1=white) into 48,000 bytes
+pub fn pack_1bit_payload(levels: [u8], mut out: Vec<u8>) {
+    out.clear()
+    let row_bytes = DISPLAY_WIDTH / 8u64
+    for y in 0u64..DISPLAY_HEIGHT {
+        let row_off = y * DISPLAY_WIDTH
+        for bx in 0u64..row_bytes {
+            let x0 = row_off + (bx << 3u64)
+            let byte: u8 = ((levels[x0] & 1u8) << 7u8)
+                | ((levels[x0 + 1u64] & 1u8) << 6u8)
+                | ((levels[x0 + 2u64] & 1u8) << 5u8)
+                | ((levels[x0 + 3u64] & 1u8) << 4u8)
+                | ((levels[x0 + 4u64] & 1u8) << 3u8)
+                | ((levels[x0 + 5u64] & 1u8) << 2u8)
+                | ((levels[x0 + 6u64] & 1u8) << 1u8)
+                | (levels[x0 + 7u64] & 1u8)
+            out.push(byte)
+        }
+    }
+}
+
+// Pack 384,000 2-bit logical levels (0=Black..3=White) into 96,000 bytes with OG wire map
+pub fn pack_2bit_payload(levels: [u8], mut out: Vec<u8>) {
+    out.clear()
+    let row_bytes = DISPLAY_WIDTH / 4u64
+    for y in 0u64..DISPLAY_HEIGHT {
+        let row_off = y * DISPLAY_WIDTH
+        for bx in 0u64..row_bytes {
+            let x0 = row_off + (bx << 2u64)
+            let p0 = hw_4gray_map(levels[x0])
+            let p1 = hw_4gray_map(levels[x0 + 1u64])
+            let p2 = hw_4gray_map(levels[x0 + 2u64])
+            let p3 = hw_4gray_map(levels[x0 + 3u64])
+            let byte: u8 = (p0 << 6u8) | (p1 << 4u8) | (p2 << 2u8) | p3
+            out.push(byte)
+        }
+    }
+}
+
+pub fn build_inkd_buffer(payload: [u8], bpp: u8, refresh_hint: u8, flags: u8, frame_id: u32) -> (Vec<u8>, u32) {
+    let crc = compute_crc32(payload)
+    let out = std.bytes.Bytes.with_capacity(INKD_HEADER_LEN + payload.len())
+    out.push_byte(73u8) // 'I'
+    out.push_byte(78u8) // 'N'
+    out.push_byte(75u8) // 'K'
+    out.push_byte(68u8) // 'D'
+    out.push_byte(INKD_VERSION)
+    out.push_byte(bpp)
+    out.push_byte(refresh_hint)
+    out.push_byte(flags)
+    out.push_u16_le(DISPLAY_WIDTH.to_u16())
+    out.push_u16_le(DISPLAY_HEIGHT.to_u16())
+    out.push_u32_le(payload.len().to_u32())
+    out.push_u32_le(crc)
+    out.push_u32_le(frame_id)
+    out.push_bytes(payload)
+    (std.bytes.Bytes.into_vec(move out), crc)
+}
+
+pub fn parse_refresh_hint(mode: str) -> u8 {
+    if mode == "clean" { INKD_REFRESH_CLEAN }
+    else if mode == "full" { INKD_REFRESH_FULL }
+    else if mode == "fast" { INKD_REFRESH_FAST }
+    else { INKD_REFRESH_AUTO }
+}
+
+pub fn refresh_hint_name(hint: u8) -> str {
+    if hint == INKD_REFRESH_CLEAN { "clean" }
+    else if hint == INKD_REFRESH_FULL { "full" }
+    else if hint == INKD_REFRESH_FAST { "fast" }
+    else { "auto" }
+}
+
+// Shared zero-clone JSON Value helpers
+pub fn jv_str(v: std.json.Value, key: str) -> Option<str> {
+    match v.get_view(key) { .Some(n) => n.as_str(), .None => .None }
+}
+
+pub fn jv_bool(v: std.json.Value, key: str) -> Option<bool> {
+    match v.get_view(key) { .Some(n) => n.as_bool(), .None => .None }
+}
+
+pub fn jv_u64(v: std.json.Value, key: str) -> Option<u64> {
+    match v.get_view(key) { .Some(n) => n.as_u64(), .None => .None }
+}
+
+pub fn jv_i64(v: std.json.Value, key: str) -> Option<i64> {
+    match v.get_view(key) { .Some(n) => n.as_i64(), .None => .None }
+}

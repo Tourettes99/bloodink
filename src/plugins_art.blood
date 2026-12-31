@@ -1,0 +1,297 @@
+namespace bloodink
+
+// ============================================================================
+// Pure Blood Art, 3D Voxel & Shader Plugins (6 of 17)
+//   - voxel-forest-weather
+//   - acrylic-weather-cards
+//   - christmas-bauble-shaders
+//   - christmas-hearth-shaders
+//   - ferro-cymatic-gallery
+//   - op-stripe-gallery
+// ============================================================================
+
+pub fn render_voxel_forest_weather(ctx: PluginRenderCtx, mut c: Canvas) {
+    // Daylight sky gradient (darker at dusk/night)
+    let is_night = ctx.hour < 6u32 || ctx.hour >= 20u32
+    let sky_top: u8 = if is_night { 42u8 } else { 206u8 }
+    let sky_bot: u8 = if is_night { 128u8 } else { 246u8 }
+    for y in 0u64..DISPLAY_HEIGHT {
+        let t = y.to_f32() / 480.0f32
+        let lum = (sky_top.to_f32() * (1.0f32 - t) + sky_bot.to_f32() * t).to_u8()
+        let row = y * DISPLAY_WIDTH
+        for x in 0u64..DISPLAY_WIDTH {
+            c.px[row + x] = lum
+        }
+    }
+
+    // Sun or Moon + subtle soft halo
+    fill_circle(mut c, 670i64, 96i64, 44i64, if is_night { 230u8 } else { 255u8 })
+    if is_night {
+        fill_circle(mut c, 686i64, 86i64, 38i64, 62u8)
+    }
+
+    // Isometric voxel terrain island (9x9 grid)
+    let origin_x: i64 = 400i64
+    let origin_y: i64 = 240i64
+    let sz: i64 = 26i64
+    let gx: i64 = 0i64
+    while gx < 9i64 {
+        let gy: i64 = 0i64
+        while gy < 9i64 {
+            let elev = (fbm2d(gx.to_f64() * 0.45, gy.to_f64() * 0.45, ctx.seed, 2u32) * 3.0).to_i64()
+            let sx = origin_x + (gx - gy) * sz
+            let sy = origin_y + (gx + gy) * (sz / 2i64) - elev * 14i64
+            let top_c: u8 = if ctx.temp_c <= 2i32 { 236u8 } else { 196u8 }
+            draw_iso_voxel(mut c, sx, sy, sz, top_c, 134u8, 86u8)
+            // Procedural voxel pine trees
+            let th = hash_u64(ctx.seed ^ (gx.to_u64() * 31u64 + gy.to_u64() * 97u64))
+            if (th % 4u64) == 0u64 && gx > 0i64 && gy > 0i64 {
+                draw_iso_voxel(mut c, sx, sy - 20i64, 7i64, 110u8, 70u8, 45u8)
+                draw_iso_voxel(mut c, sx, sy - 42i64, 17i64, 148u8, 84u8, 40u8)
+                draw_iso_voxel(mut c, sx, sy - 64i64, 12i64, 172u8, 96u8, 52u8)
+                draw_iso_voxel(mut c, sx, sy - 80i64, 7i64, 210u8, 120u8, 66u8)
+            }
+            gy = gy + 1i64
+        }
+        gx = gx + 1i64
+    }
+
+    // Crisp editorial weather HUD card
+    draw_card(mut c, 24i64, 24i64, 268i64, 138i64, 248u8, 18u8, 5i64)
+    let city_lbl = if ctx.city.len() > 0u64 { ctx.city } else { "HAMMEL" }
+    draw_text_bold(mut c, 40i64, 38i64, city_lbl, 2i64, 18u8)
+    draw_text_bold(mut c, 40i64, 68i64, "${ctx.temp_c}C", 5i64, 18u8)
+    draw_text(mut c, 40i64, 120i64, "WIND ${ctx.wind_ms} M/S  |  VOXEL 3D", 1i64, 60u8)
+    draw_text(mut c, 40i64, 138i64, "BLOODINK PURE ENGINE  BAT ${ctx.battery_pct}%", 1i64, 96u8)
+}
+
+pub fn render_acrylic_weather_cards(ctx: PluginRenderCtx, mut c: Canvas) {
+    canvas_clear(mut c, 244u8)
+    fill_rect(mut c, 0i64, 0i64, 800i64, 52i64, 18u8)
+    draw_text_bold(mut c, 24i64, 18i64, "ACRYLIC WEATHER CARDS  //  DAILY 5-PACK", 2i64, 244u8)
+    draw_text(mut c, 610i64, 22i64, "PACKS: ${ctx.card_pack_count}", 1i64, 180u8)
+
+    let rarities = ["NORMAL", "UNUSUAL", "PHENOMENON", "RECORD", "NORMAL"]
+    let cities = ["HAMMEL", "REYKJAVIK", "KYOTO", "CUSCO", "SYDNEY"]
+    let temps = [4i32, -2i32, 9i32, 14i32, 26i32]
+
+    for i in 0u64..5u64 {
+        let cx = 20i64 + i.to_i64() * 154i64
+        let cy: i64 = 78i64
+        draw_card(mut c, cx, cy, 142i64, 250i64, 252u8, 18u8, 4i64)
+        // Acrylic fluid-pour procedural art window inside card
+        let ax0 = cx + 8i64
+        let ay0 = cy + 8i64
+        let aw: i64 = 126i64
+        let ah: i64 = 152i64
+        let seed_i = ctx.seed + i * 7919u64
+        let py: i64 = 0i64
+        while py < ah {
+            let px: i64 = 0i64
+            while px < aw {
+                let nx = px.to_f64() * 0.028
+                let ny = py.to_f64() * 0.028
+                let warp = fbm2d(nx + 1.7, ny + 3.1, seed_i, 2u32) * 2.2
+                let wave = (fbm2d(nx + warp, ny - warp, seed_i + 99u64, 3u32) * 14.0).sin()
+                let lum = ((wave * 0.5 + 0.5) * 235.0 + 12.0).to_u8()
+                set_px(mut c, ax0 + px, ay0 + py, lum)
+                px = px + 1i64
+            }
+            py = py + 1i64
+        }
+        stroke_rect(mut c, ax0, ay0, aw, ah, 1i64, 18u8)
+        draw_text_bold(mut c, cx + 10i64, cy + 174i64, cities[i], 1i64, 18u8)
+        draw_text_bold(mut c, cx + 10i64, cy + 194i64, "${temps[i]}C", 3i64, 18u8)
+        fill_rect(mut c, cx + 10i64, cy + 224i64, 122i64, 18i64, if i == 3u64 { 18u8 } else { 190u8 })
+        draw_text_bold(mut c, cx + 16i64, cy + 229i64, rarities[i], 1i64, if i == 3u64 { 244u8 } else { 18u8 })
+    }
+
+    draw_qr_stamp(mut c, 676i64, 344i64, 4i64, "${ctx.server_url}/cards")
+    draw_text_bold(mut c, 24i64, 360i64, "SCAN TO OPEN YOUR DAILY 5-CARD PACK", 2i64, 18u8)
+    draw_text(mut c, 24i64, 392i64, "PURE BLOOD FLUID ACRYLIC POUR SHADER  //  ZERO WEBGL OVERHEAD", 1i64, 80u8)
+    draw_text(mut c, 24i64, 412i64, "PORTAL: ${ctx.server_url}/cards", 1i64, 80u8)
+}
+
+pub fn render_christmas_baubles(ctx: PluginRenderCtx, mut c: Canvas) {
+    // Rich dark velvet studio backdrop with subtle vignette
+    for y in 0u64..DISPLAY_HEIGHT {
+        let ny = (y.to_f64() - 240.0) / 240.0
+        let row = y * DISPLAY_WIDTH
+        for x in 0u64..DISPLAY_WIDTH {
+            let nx = (x.to_f64() - 400.0) / 400.0
+            let d = (nx * nx + ny * ny).sqrt()
+            let bg = std.num.clamp(128.0 - d * 78.0, 22.0, 148.0).to_u8()
+            c.px[row + x] = bg
+        }
+    }
+
+    // Two hanging strings
+    draw_line(mut c, 250i64, 0i64, 250i64, 130i64, 3i64, 210u8)
+    draw_line(mut c, 550i64, 0i64, 550i64, 110i64, 3i64, 210u8)
+
+    // Ray-shaded Fresnel glass baubles (inline to avoid closure capture of mut c)
+    let bx0: i64 = 250i64
+    let by0: i64 = 256i64
+    let br0: i64 = 122i64
+    fill_rect(mut c, bx0 - 22i64, by0 - br0 - 24i64, 44i64, 28i64, 196u8)
+    stroke_rect(mut c, bx0 - 22i64, by0 - br0 - 24i64, 44i64, 28i64, 2i64, 18u8)
+    let yy0 = -br0
+    while yy0 <= br0 {
+        let xx0 = -br0
+        while xx0 <= br0 {
+            if xx0 * xx0 + yy0 * yy0 <= br0 * br0 {
+                let nx = xx0.to_f64() / br0.to_f64()
+                let ny = yy0.to_f64() / br0.to_f64()
+                let nz_sq = 1.0 - nx * nx - ny * ny
+                let nz = (if nz_sq > 0.0 { nz_sq } else { 0.0 }).sqrt()
+                let d_raw = nx * (-0.45) + ny * (-0.55) + nz * 0.70
+                let diff = if d_raw > 0.0 { d_raw } else { 0.0 }
+                let s_raw = nx * (-0.35) + ny * (-0.45) + nz * 0.82
+                let spec = std.f64.pow(if s_raw > 0.0 { s_raw } else { 0.0 }, 24.0)
+                let fres = std.f64.pow(1.0 - nz, 2.4)
+                let band = (ny * 9.0 + fbm2d(nx * 2.5, ny * 2.5, ctx.seed, 2u32) * 1.4).sin() * 0.5 + 0.5
+                let val = 24.0 + diff * 130.0 + band * 48.0 + fres * 72.0 + spec * 185.0
+                set_px(mut c, bx0 + xx0, by0 + yy0, std.num.clamp(val, 14.0, 252.0).to_u8())
+            }
+            xx0 = xx0 + 1i64
+        }
+        yy0 = yy0 + 1i64
+    }
+
+    let bx1: i64 = 550i64
+    let by1: i64 = 236i64
+    let br1: i64 = 122i64
+    fill_rect(mut c, bx1 - 22i64, by1 - br1 - 24i64, 44i64, 28i64, 208u8)
+    stroke_rect(mut c, bx1 - 22i64, by1 - br1 - 24i64, 44i64, 28i64, 2i64, 18u8)
+    let yy1 = -br1
+    while yy1 <= br1 {
+        let xx1 = -br1
+        while xx1 <= br1 {
+            if xx1 * xx1 + yy1 * yy1 <= br1 * br1 {
+                let nx = xx1.to_f64() / br1.to_f64()
+                let ny = yy1.to_f64() / br1.to_f64()
+                let nz_sq = 1.0 - nx * nx - ny * ny
+                let nz = (if nz_sq > 0.0 { nz_sq } else { 0.0 }).sqrt()
+                let d_raw = nx * (-0.42) + ny * (-0.52) + nz * 0.72
+                let diff = if d_raw > 0.0 { d_raw } else { 0.0 }
+                let s_raw = nx * (-0.32) + ny * (-0.42) + nz * 0.84
+                let spec = std.f64.pow(if s_raw > 0.0 { s_raw } else { 0.0 }, 28.0)
+                let fres = std.f64.pow(1.0 - nz, 2.1)
+                let swirl = ((nx.atan2(ny) * 5.0 + nz * 6.0).sin() * 0.5 + 0.5)
+                let val = 28.0 + diff * 120.0 + swirl * 62.0 + fres * 66.0 + spec * 190.0
+                set_px(mut c, bx1 + xx1, by1 + yy1, std.num.clamp(val, 14.0, 252.0).to_u8())
+            }
+            xx1 = xx1 + 1i64
+        }
+        yy1 = yy1 + 1i64
+    }
+
+    draw_text_bold(mut c, 24i64, 428i64, "GENERATIVE ORNAMENTS  //  RAY-SHADED BLOOD SHADER", 2i64, 242u8)
+    draw_text(mut c, 24i64, 452i64, "FRESNEL + SPECULAR + FBM PROCEDURAL GLASS", 1i64, 180u8)
+}
+
+pub fn render_christmas_hearth(ctx: PluginRenderCtx, mut c: Canvas) {
+    canvas_clear(mut c, 44u8)
+    // Stone masonry wall courses
+    let row: i64 = 0i64
+    while row < 12i64 {
+        let y = row * 40i64
+        let off = if (row & 1i64) == 1i64 { 40i64 } else { 0i64 }
+        let col: i64 = -1i64
+        while col < 11i64 {
+            let x = col * 84i64 + off
+            let shade = 92u8 + (hash_u64(ctx.seed ^ (row.to_u64() * 31u64 + (col + 2i64).to_u64())) % 42u64).to_u8()
+            fill_rect(mut c, x + 2i64, y + 2i64, 80i64, 36i64, shade)
+            col = col + 1i64
+        }
+        row = row + 1i64
+    }
+    // Mantle beam
+    fill_rect(mut c, 90i64, 140i64, 620i64, 28i64, 28u8)
+    stroke_rect(mut c, 90i64, 140i64, 620i64, 28i64, 2i64, 210u8)
+
+    // 5 customizable stockings hanging from mantle
+    let names = ["DAVID", "MOR", "FAR", "MATHIAS", "ANDREAS"]
+    for i in 0u64..5u64 {
+        let sx = 152i64 + i.to_i64() * 112i64
+        fill_rect(mut c, sx, 168i64, 48i64, 14i64, 236u8)
+        fill_rect(mut c, sx + 6i64, 182i64, 36i64, 54i64, 164u8)
+        fill_rect(mut c, sx + 6i64, 224i64, 52i64, 24i64, 164u8)
+        draw_text_bold(mut c, sx + 2i64, 171i64, names[i], 1i64, 18u8)
+    }
+
+    // Firebox opening
+    fill_rect(mut c, 210i64, 260i64, 380i64, 220i64, 16u8)
+    stroke_rect(mut c, 210i64, 260i64, 380i64, 220i64, 6i64, 72u8)
+
+    // Glowing procedural flame layers
+    let fy: i64 = 270i64
+    while fy < 462i64 {
+        let fx: i64 = 240i64
+        while fx < 560i64 {
+            let nx = (fx.to_f64() - 400.0) / 110.0
+            let ny = (456.0 - fy.to_f64()) / 180.0
+            let plume = 1.0 - (nx * nx * 2.4 + (ny - 0.15) * (ny - 0.15) * 1.1)
+            let turb = fbm2d(fx.to_f64() * 0.035, fy.to_f64() * 0.04, ctx.seed, 3u32)
+            let heat = plume + turb * 0.72 - ny * 0.45
+            if heat > 0.22 {
+                let col = std.num.clamp(heat * 265.0, 40.0, 255.0).to_u8()
+                set_px(mut c, fx, fy, col)
+            }
+            fx = fx + 1i64
+        }
+        fy = fy + 1i64
+    }
+    // Charred logs
+    fill_rect(mut c, 280i64, 434i64, 240i64, 22i64, 36u8)
+    fill_rect(mut c, 310i64, 420i64, 180i64, 18i64, 52u8)
+}
+
+pub fn render_ferro_cymatic(ctx: PluginRenderCtx, mut c: Canvas) {
+    // Chladni standing-wave interference plate
+    let n_mode = 3.0 + (ctx.seed % 4u64).to_f64()
+    let m_mode = 5.0 + (ctx.seed % 5u64).to_f64()
+    let pi = 3.141592653589793
+    for y in 0u64..DISPLAY_HEIGHT {
+        let ny = (y.to_f64() / 480.0) * 2.0 - 1.0
+        let row = y * DISPLAY_WIDTH
+        for x in 0u64..DISPLAY_WIDTH {
+            let nx = (x.to_f64() / 800.0) * 2.0 - 1.0
+            let wave = (n_mode * pi * nx).cos() * (m_mode * pi * ny).cos()
+                - (m_mode * pi * nx).cos() * (n_mode * pi * ny).cos()
+            let r = (nx * nx + ny * ny).sqrt()
+            let field = ((wave * 2.2).abs() * (-r * 0.45).exp())
+            let lum = std.num.clamp(245.0 - field * 215.0, 14.0, 248.0).to_u8()
+            c.px[row + x] = lum
+        }
+    }
+    stroke_rect(mut c, 18i64, 18i64, 764i64, 444i64, 3i64, 18u8)
+    fill_rect(mut c, 32i64, 412i64, 320i64, 34i64, 244u8)
+    stroke_rect(mut c, 32i64, 412i64, 320i64, 34i64, 2i64, 18u8)
+    draw_text_bold(mut c, 44i64, 424i64, "FERRO-CYMATIC  //  MODE ${n_mode.to_u32()}x${m_mode.to_u32()}", 1i64, 18u8)
+}
+
+pub fn render_op_stripe(ctx: PluginRenderCtx, mut c: Canvas) {
+    canvas_clear(mut c, 244u8)
+    let phase = (ctx.seed % 100u64).to_f64() * 0.06
+    for y in 0u64..DISPLAY_HEIGHT {
+        let row = y * DISPLAY_WIDTH
+        let fy = y.to_f64()
+        for x in 0u64..DISPLAY_WIDTH {
+            let fx = x.to_f64()
+            let dx = fx - 400.0
+            let dy = fy - 240.0
+            let dist = (dx * dx + dy * dy).sqrt()
+            let warp = (dist * 0.025 - phase).sin() * 26.0
+            let stripe = ((fx + warp) * 0.14).sin()
+            let lum: u8 = if stripe > 0.35 { 18u8 }
+                else if stripe > -0.1 { 102u8 }
+                else if stripe > -0.45 { 182u8 }
+                else { 244u8 }
+            c.px[row + x] = lum
+        }
+    }
+    stroke_rect(mut c, 16i64, 16i64, 768i64, 448i64, 4i64, 18u8)
+    draw_card(mut c, 36i64, 404i64, 250i64, 42i64, 244u8, 18u8, 4i64)
+    draw_text_bold(mut c, 52i64, 419i64, "OP-STRIPE GALLERY", 2i64, 18u8)
+}

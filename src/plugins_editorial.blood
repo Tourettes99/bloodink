@@ -1,0 +1,311 @@
+namespace bloodink
+
+// ============================================================================
+// Pure Blood Editorial, Productivity, Manga, Games & Photo Plugins (11 of 17)
+//   - favrskov-news
+//   - morning-phrases
+//   - daily-done-log
+//   - daily-intake-log
+//   - mondrian-year-left
+//   - signal-compliment
+//   - sudoku-light-countdown
+//   - christmas-rubberhose
+//   - fox-manga-chronicles
+//   - family-polaroid-collage
+//   - christmas-family-photo
+// ============================================================================
+
+pub fn render_favrskov_news(ctx: PluginRenderCtx, mut c: Canvas) {
+    canvas_clear(mut c, 244u8)
+    // Header ribbon
+    fill_rect(mut c, 0i64, 0i64, 800i64, 58i64, 18u8)
+    draw_text_bold(mut c, 24i64, 18i64, "DIN AVIS  //  FAVRSKOV EDITION", 3i64, 244u8)
+    draw_text(mut c, 646i64, 24i64, "DAY ${ctx.day_of_year}", 2i64, 200u8)
+
+    // Three diagonal-accented editorial strips
+    let headlines = [
+        "LOCAL SOLAR GRID HITS NEW WINTER EFFICIENCY RECORD",
+        "COMMUNITY LIBRARY OPENS E-PAPER READING CORNER",
+        "WEEKEND TRAIL UPDATE: FROST & CLEAR SKIES IN HAMMEL",
+    ]
+    for i in 0u64..3u64 {
+        let sy = 76i64 + i.to_i64() * 124i64
+        draw_card(mut c, 28i64, sy, 744i64, 108i64, 255u8, 18u8, 4i64)
+        fill_triangle(mut c, 28i64, sy, 140i64, sy, 86i64, sy + 108i64, 18u8)
+        fill_triangle(mut c, 28i64, sy, 28i64, sy + 108i64, 86i64, sy + 108i64, 18u8)
+        draw_text_bold(mut c, 44i64, sy + 36i64, "0${i + 1u64}", 4i64, 255u8)
+        draw_text_bold(mut c, 154i64, sy + 24i64, headlines[i], 2i64, 18u8)
+        draw_text(mut c, 154i64, sy + 64i64, "FAVRSKOV LOCAL DESK  |  PURE BLOOD EDITORIAL STRIP", 1i64, 80u8)
+    }
+}
+
+pub fn render_morning_phrases(ctx: PluginRenderCtx, mut c: Canvas) {
+    canvas_clear(mut c, 255u8)
+    stroke_rect(mut c, 20i64, 20i64, 760i64, 440i64, 3i64, 0u8)
+    stroke_rect(mut c, 28i64, 28i64, 744i64, 424i64, 1i64, 0u8)
+    draw_text_bold(mut c, 54i64, 58i64, "GOOD MORNING 3000  //  ENTRY #${ctx.day_of_year}", 2i64, 0u8)
+    draw_line(mut c, 54i64, 88i64, 746i64, 88i64, 2i64, 0u8)
+
+    let phrases = [
+        "START SMALL. SHIP CLEAN. KEEP IT SIMPLE.",
+        "SHARP MIND. LOW LATENCY. CALM MORNING.",
+        "MAKE TODAY LIGHTER THAN YESTERDAY.",
+        "BUILD THINGS THAT RESPECT YOUR BATTERY.",
+        "FOCUS ON THE ONE THING THAT MATTERS.",
+    ]
+    let p_idx = (ctx.day_of_year.to_u64() + ctx.seed) % 5u64
+    draw_text_bold(mut c, 54i64, 178i64, phrases[p_idx], 3i64, 0u8)
+    draw_text(mut c, 54i64, 260i64, "COPENHAGEN ROTATION  |  BLOODINK EDITION", 2i64, 0u8)
+
+    draw_line(mut c, 54i64, 380i64, 746i64, 380i64, 2i64, 0u8)
+    draw_text_bold(mut c, 54i64, 404i64, "TIME ${ctx.hour}:${ctx.minute}   BATTERY ${ctx.battery_pct}%", 2i64, 0u8)
+}
+
+pub fn render_daily_done_log(ctx: PluginRenderCtx, mut c: Canvas) {
+    canvas_clear(mut c, 255u8)
+    fill_rect(mut c, 0i64, 0i64, 800i64, 62i64, 0u8)
+    draw_text_bold(mut c, 28i64, 20i64, "COMPLETED TASKS  //  TODAY: ${ctx.done_count}", 3i64, 255u8)
+
+    let items = [
+        "[X] PORT ADAPTIVE E-PAPER ENGINE TO BLOOD",
+        "[X] REBUILD ALL 17 PLUGINS WITH ZERO CHROME",
+        "[X] BUILD EXCLUSIVE BUGFIX-ONLY SYNC MCP",
+        "[X] VERIFY TRMNL OG FIRMWARE ANTI-BURN-IN",
+        "[ ] PRESS BUTTON TO SYNC NEXT FRAME",
+    ]
+    for i in 0u64..5u64 {
+        let yy = 92i64 + i.to_i64() * 58i64
+        draw_card(mut c, 28i64, yy, 540i64, 46i64, 255u8, 0u8, 3i64)
+        draw_text_bold(mut c, 44i64, yy + 16i64, items[i], 2i64, 0u8)
+    }
+
+    draw_qr_stamp(mut c, 608i64, 96i64, 6i64, "${ctx.server_url}/done")
+    draw_text_bold(mut c, 616i64, 278i64, "SCAN TO LOG", 2i64, 0u8)
+    draw_text(mut c, 608i64, 306i64, "${ctx.server_url}/done", 1i64, 0u8)
+    draw_line(mut c, 28i64, 412i64, 772i64, 412i64, 2i64, 0u8)
+    draw_text(mut c, 28i64, 430i64, "STREAK: 12 DAYS  |  ZERO-GC BLOODINK SERVER", 2i64, 0u8)
+}
+
+pub fn render_daily_intake_log(ctx: PluginRenderCtx, mut c: Canvas) {
+    canvas_clear(mut c, 255u8)
+    fill_rect(mut c, 0i64, 0i64, 800i64, 62i64, 0u8)
+    draw_text_bold(mut c, 28i64, 20i64, "DAILY INTAKE LOG  //  QUICK COUNTERS", 3i64, 255u8)
+
+    let labels = ["MEALS", "WATER", "COFFEE", "SODA"]
+    let vals = [ctx.intake_meals, ctx.intake_water, ctx.intake_coffee, ctx.intake_soda]
+    for i in 0u64..4u64 {
+        let col = (i % 2u64).to_i64()
+        let row = (i / 2u64).to_i64()
+        let x = 28i64 + col * 276i64
+        let y = 90i64 + row * 168i64
+        draw_card(mut c, x, y, 256i64, 148i64, 255u8, 0u8, 4i64)
+        draw_text_bold(mut c, x + 20i64, y + 18i64, labels[i], 2i64, 0u8)
+        draw_text_bold(mut c, x + 20i64, y + 54i64, "${vals[i]}", 6i64, 0u8)
+        fill_rect(mut c, x + 20i64, y + 116i64, 216i64, 14i64, 255u8)
+        stroke_rect(mut c, x + 20i64, y + 116i64, 216i64, 14i64, 2i64, 0u8)
+        let fill_w = std.num.min(vals[i].to_i64() * 27i64, 212i64)
+        if fill_w > 0i64 { fill_rect(mut c, x + 22i64, y + 118i64, fill_w, 10i64, 0u8) }
+    }
+
+    draw_qr_stamp(mut c, 608i64, 106i64, 6i64, "${ctx.server_url}/intake")
+    draw_text_bold(mut c, 616i64, 290i64, "+1 / -1 PHONE", 2i64, 0u8)
+    draw_text(mut c, 608i64, 318i64, "${ctx.server_url}/intake", 1i64, 0u8)
+}
+
+pub fn render_mondrian_year_left(ctx: PluginRenderCtx, mut c: Canvas) {
+    canvas_clear(mut c, 244u8)
+    // Authentic De Stijl asymmetric grid blocks (4 UC8179 tones)
+    fill_rect(mut c, 0i64, 0i64, 220i64, 280i64, 244u8)
+    fill_rect(mut c, 228i64, 0i64, 572i64, 180i64, 174u8)
+    fill_rect(mut c, 228i64, 188i64, 330i64, 292i64, 244u8)
+    fill_rect(mut c, 566i64, 188i64, 234i64, 140i64, 96u8)
+    fill_rect(mut c, 566i64, 336i64, 234i64, 144i64, 244u8)
+    fill_rect(mut c, 0i64, 288i64, 220i64, 192i64, 18u8)
+
+    // Bold black structural Mondrian bars
+    fill_rect(mut c, 220i64, 0i64, 8i64, 480i64, 18u8)
+    fill_rect(mut c, 0i64, 280i64, 228i64, 8i64, 18u8)
+    fill_rect(mut c, 220i64, 180i64, 580i64, 8i64, 18u8)
+    fill_rect(mut c, 558i64, 180i64, 8i64, 300i64, 18u8)
+    fill_rect(mut c, 558i64, 328i64, 242i64, 8i64, 18u8)
+
+    let days_left = if ctx.day_of_year <= 365u32 { 365u32 - ctx.day_of_year } else { 0u32 }
+    draw_text_bold(mut c, 28i64, 34i64, "DAYS", 3i64, 18u8)
+    draw_text_bold(mut c, 28i64, 72i64, "LEFT", 3i64, 18u8)
+    draw_text_bold(mut c, 28i64, 124i64, "${days_left}", 8i64, 18u8)
+    draw_text_bold(mut c, 28i64, 356i64, "YEAR", 3i64, 244u8)
+    draw_text_bold(mut c, 28i64, 396i64, "2026", 4i64, 244u8)
+
+    // 365-day progress matrix (25 cols x 15 rows)
+    draw_text_bold(mut c, 252i64, 206i64, "365-DAY MATRIX", 2i64, 18u8)
+    for d in 0u32..365u32 {
+        let col = (d % 25u32).to_i64()
+        let row = (d / 25u32).to_i64()
+        let mx = 252i64 + col * 11i64
+        let my = 238i64 + row * 14i64
+        let col_fill: u8 = if d < ctx.day_of_year { 18u8 } else { 200u8 }
+        fill_rect(mut c, mx, my, 8i64, 10i64, col_fill)
+    }
+
+    draw_text_bold(mut c, 586i64, 240i64, "Q4 FOCUS", 3i64, 244u8)
+    draw_text(mut c, 586i64, 368i64, "BUILD CALM", 2i64, 18u8)
+    draw_text(mut c, 586i64, 396i64, "SHIP PURE", 2i64, 18u8)
+    draw_text(mut c, 586i64, 424i64, "BLOOD CODE", 2i64, 18u8)
+}
+
+pub fn render_signal_compliment(ctx: PluginRenderCtx, mut c: Canvas) {
+    canvas_clear(mut c, 255u8)
+    // Noisy border lines resolving into quiet white signal center
+    for i in 0u64..80u64 {
+        let y = 14i64 + i.to_i64() * 6i64
+        let x_left = 18i64 + (hash_u64(ctx.seed ^ i) % 130u64).to_i64()
+        let x_right = 782i64 - (hash_u64(ctx.seed ^ (i + 200u64)) % 130u64).to_i64()
+        draw_line(mut c, 12i64, y, x_left, y, 2i64, 0u8)
+        draw_line(mut c, x_right, y, 788i64, y, 2i64, 0u8)
+    }
+    stroke_rect(mut c, 162i64, 118i64, 476i64, 244i64, 3i64, 0u8)
+    draw_text_bold(mut c, 198i64, 152i64, "SIGNAL // NOISE", 3i64, 0u8)
+    draw_line(mut c, 198i64, 190i64, 602i64, 190i64, 2i64, 0u8)
+    draw_text_bold(mut c, 198i64, 224i64, "YOU BUILD WITH RARE", 2i64, 0u8)
+    draw_text_bold(mut c, 198i64, 254i64, "CURIOSITY AND CRAFT.", 2i64, 0u8)
+    draw_text(mut c, 198i64, 316i64, "DAILY EDITION  |  DAY ${ctx.day_of_year}", 1i64, 0u8)
+}
+
+pub fn render_sudoku_light(ctx: PluginRenderCtx, mut c: Canvas) {
+    canvas_clear(mut c, 244u8)
+    // Post-Painterly hard-edge triangles behind board
+    fill_triangle(mut c, 0i64, 0i64, 340i64, 0i64, 0i64, 480i64, 174u8)
+    fill_triangle(mut c, 460i64, 480i64, 800i64, 120i64, 800i64, 480i64, 96u8)
+    fill_triangle(mut c, 240i64, 0i64, 800i64, 0i64, 640i64, 220i64, 220u8)
+
+    // 9x9 Sudoku board
+    let bx: i64 = 52i64
+    let by: i64 = 48i64
+    let cell: i64 = 42i64
+    let bsz = cell * 9i64
+    fill_rect(mut c, bx, by, bsz, bsz, 252u8)
+    let row: i64 = 0i64
+    while row <= 9i64 {
+        let thick: i64 = if (row % 3i64) == 0i64 { 3i64 } else { 1i64 }
+        fill_rect(mut c, bx, by + row * cell, bsz, thick, 18u8)
+        fill_rect(mut c, bx + row * cell, by, thick, bsz, 18u8)
+        row = row + 1i64
+    }
+    // Fill a valid Latin/Sudoku base pattern rotated by seed
+    let r: i64 = 0i64
+    while r < 9i64 {
+        let col: i64 = 0i64
+        while col < 9i64 {
+            let v = ((r * 3i64 + r / 3i64 + col + (ctx.day_of_year % 9u32).to_i64()) % 9i64) + 1i64
+            let revealed = ((r * 7i64 + col * 11i64) % 13i64) < (4i64 + (ctx.hour % 8u32).to_i64())
+            if revealed {
+                draw_text_bold(mut c, bx + col * cell + 14i64, by + r * cell + 12i64, "${v}", 2i64, 18u8)
+            }
+            col = col + 1i64
+        }
+        r = r + 1i64
+    }
+
+    // Light milestone card
+    draw_card(mut c, 476i64, 96i64, 276i64, 286i64, 248u8, 18u8, 5i64)
+    draw_text_bold(mut c, 498i64, 124i64, "LIGHT SUDOKU", 2i64, 18u8)
+    draw_line(mut c, 498i64, 152i64, 728i64, 152i64, 2i64, 18u8)
+    draw_text(mut c, 498i64, 178i64, "15:50  DUSK SHIFT", 2i64, 60u8)
+    draw_text(mut c, 498i64, 212i64, "17:20  BLUE HOUR", 2i64, 60u8)
+    draw_text(mut c, 498i64, 246i64, "22:15  NIGHT SLEEP", 2i64, 60u8)
+    draw_text_bold(mut c, 498i64, 312i64, "NOW ${ctx.hour}:${ctx.minute}", 3i64, 18u8)
+}
+
+pub fn render_christmas_rubberhose(ctx: PluginRenderCtx, mut c: Canvas) {
+    canvas_clear(mut c, 255u8)
+    stroke_rect(mut c, 14i64, 14i64, 772i64, 452i64, 4i64, 0u8)
+    // Garland lights across top
+    draw_line(mut c, 18i64, 44i64, 782i64, 44i64, 3i64, 0u8)
+    for i in 0u64..12u64 {
+        let lx = 54i64 + i.to_i64() * 64i64
+        fill_circle(mut c, lx, 62i64, 10i64, 0u8)
+        if (i & 1u64) == 0u64 { fill_circle(mut c, lx, 62i64, 5i64, 255u8) }
+    }
+    let days_to_xmas: u32 = if ctx.day_of_year <= 358u32 { 358u32 - ctx.day_of_year } else { 365u32 + 358u32 - ctx.day_of_year }
+    draw_text_bold(mut c, 128i64, 114i64, "COUNTDOWN TO CHRISTMAS EVE", 3i64, 0u8)
+    draw_text_bold(mut c, 252i64, 184i64, "${days_to_xmas}", 12i64, 0u8)
+    // Rubberhose Santa hat perched on top-left digit
+    fill_triangle(mut c, 232i64, 184i64, 340i64, 184i64, 286i64, 128i64, 0u8)
+    fill_circle(mut c, 286i64, 126i64, 10i64, 0u8)
+    fill_rect(mut c, 224i64, 176i64, 124i64, 12i64, 255u8)
+    stroke_rect(mut c, 224i64, 176i64, 124i64, 12i64, 2i64, 0u8)
+
+    draw_text_bold(mut c, 260i64, 336i64, "DAYS LEFT", 4i64, 0u8)
+    draw_text(mut c, 210i64, 412i64, "24 DECEMBER 18:00  |  1-BIT CRISP", 2i64, 0u8)
+}
+
+pub fn render_fox_manga(ctx: PluginRenderCtx, mut c: Canvas) {
+    canvas_clear(mut c, 255u8)
+    // 3 classic medieval manga panels with halftone screentones
+    draw_card(mut c, 24i64, 24i64, 360i64, 206i64, 255u8, 0u8, 0i64)
+    fill_hatch_rect(mut c, 26i64, 26i64, 356i64, 202i64, 4i64, 0u8, 255u8)
+    fill_circle(mut c, 124i64, 128i64, 52i64, 255u8)
+    stroke_circle(mut c, 124i64, 128i64, 52i64, 3i64, 0u8)
+    // Fox ears silhouette
+    fill_triangle(mut c, 82i64, 92i64, 108i64, 52i64, 122i64, 86i64, 0u8)
+    fill_triangle(mut c, 128i64, 86i64, 144i64, 52i64, 168i64, 92i64, 0u8)
+    draw_text_bold(mut c, 198i64, 62i64, "CHAPTER 01", 2i64, 0u8)
+    draw_text(mut c, 198i64, 98i64, "THE FOX KNIGHT", 1i64, 0u8)
+    draw_text(mut c, 198i64, 118i64, "ENTERS THE KEEP.", 1i64, 0u8)
+
+    draw_card(mut c, 404i64, 24i64, 372i64, 206i64, 255u8, 0u8, 0i64)
+    for i in 0u64..14u64 {
+        draw_line(mut c, 590i64, 126i64, 404i64 + i.to_i64() * 28i64, 24i64, 2i64, 0u8)
+        draw_line(mut c, 590i64, 126i64, 404i64 + i.to_i64() * 28i64, 230i64, 1i64, 0u8)
+    }
+    fill_rect(mut c, 452i64, 90i64, 276i64, 68i64, 255u8)
+    stroke_rect(mut c, 452i64, 90i64, 276i64, 68i64, 3i64, 0u8)
+    draw_text_bold(mut c, 488i64, 114i64, "WHOOSH!!  //  FX", 2i64, 0u8)
+
+    draw_card(mut c, 24i64, 250i64, 752i64, 206i64, 255u8, 0u8, 0i64)
+    fill_hatch_rect(mut c, 26i64, 360i64, 748i64, 94i64, 3i64, 0u8, 255u8)
+    draw_text_bold(mut c, 54i64, 286i64, "FOX MANGA CHRONICLES  //  100% OFFLINE PURE BLOOD", 2i64, 0u8)
+    draw_text(mut c, 54i64, 320i64, "DAY ${ctx.day_of_year}  |  HALFTONE-SAFE 1-BIT MANGA_INK PROFILE", 2i64, 0u8)
+}
+
+pub fn render_family_polaroid(ctx: PluginRenderCtx, mut c: Canvas) {
+    canvas_clear(mut c, 212u8)
+    let names = ["ANDREAS", "ASLE", "IDA", "MALOU", "MATHIAS", "VILDE", "HJALTE", "TESSA", "THYRA"]
+    let feat = (ctx.day_of_year.to_u64() % 9u64)
+    for i in 0u64..9u64 {
+        let col = (i % 3u64).to_i64()
+        let row = (i / 3u64).to_i64()
+        let px = 42i64 + col * 246i64
+        let py = 20i64 + row * 148i64
+        let w: i64 = 222i64
+        let h: i64 = 136i64
+        draw_card(mut c, px, py, w, h, 250u8, 18u8, if i == feat { 6i64 } else { 3i64 })
+        // Photo well with gentle tonal shading
+        let sy: i64 = 0i64
+        while sy < 94i64 {
+            let sx: i64 = 0i64
+            while sx < 198i64 {
+                let n = fbm2d(sx.to_f64() * 0.04, sy.to_f64() * 0.04, ctx.seed + i * 313u64, 2u32)
+                set_px(mut c, px + 12i64 + sx, py + 10i64 + sy, (n * 195.0 + 35.0).to_u8())
+                sx = sx + 1i64
+            }
+            sy = sy + 1i64
+        }
+        draw_text_bold(mut c, px + 16i64, py + 112i64, if i == feat { "* ${names[i]}" } else { names[i] }, 2i64, 18u8)
+    }
+}
+
+pub fn render_christmas_photo(ctx: PluginRenderCtx, mut c: Canvas) {
+    canvas_clear(mut c, 62u8)
+    // Smoked glass bezel border
+    fill_rect(mut c, 44i64, 34i64, 712i64, 412i64, 168u8)
+    fill_rect(mut c, 68i64, 54i64, 664i64, 332i64, 232u8)
+    // Subtle landscape silhouette placeholder inside photo frame
+    for x in 0u64..664u64 {
+        let hill = 260.0 + (x.to_f64() * 0.015).sin() * 34.0 + (x.to_f64() * 0.04).cos() * 12.0
+        let hy = hill.to_i64()
+        draw_line(mut c, 68i64 + x.to_i64(), hy, 68i64 + x.to_i64(), 386i64, 1i64, 118u8)
+    }
+    fill_circle(mut c, 580i64, 130i64, 32i64, 250u8)
+    draw_text_bold(mut c, 94i64, 404i64, "WINTER MEMORY  //  DROP PHOTO IN DATA/PHOTOS/CHRISTMAS.JPG", 2i64, 18u8)
+}

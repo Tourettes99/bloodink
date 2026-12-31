@@ -1,0 +1,127 @@
+namespace bloodink
+
+// ============================================================================
+// BloodInk Plugin Registry & Manifests — All 17 Plugins Rebuilt in Pure Blood
+// Zero Chromium, zero Node.js, zero Three.js, zero C++ helper executables.
+// ============================================================================
+
+pub struct PluginManifest {
+    id: str
+    name: str
+    description: str
+    nominal_mode: str     // "1bit" | "2bit"
+    profile_hint: str     // "auto" | "TEXT_QR_UI" | "MANGA_INK" | "GRAPHIC_VECTOR" | "GENERATIVE_SHADER" | "PHOTO_PORTRAIT" | "HYBRID_UI_MEDIA"
+    refresh_seconds: u32
+    default_headline: str
+    category: str
+}
+
+pub struct PluginRenderCtx {
+    plugin_id: str
+    seed: u64
+    title: str
+    subtitle: str
+    city: str
+    server_url: str
+    battery_pct: u32
+    day_of_year: u32
+    done_count: u32
+    intake_meals: u32
+    intake_water: u32
+    intake_coffee: u32
+    intake_soda: u32
+    card_pack_count: u32
+    temp_c: i32
+    wind_ms: i32
+    hour: u32
+    minute: u32
+}
+
+pub fn default_render_ctx(plugin_id: str) -> PluginRenderCtx {
+    PluginRenderCtx {
+        plugin_id: plugin_id.clone(),
+        seed: 20261231u64,
+        title: "",
+        subtitle: "",
+        city: "Hammel",
+        server_url: "http://127.0.0.1:8787",
+        battery_pct: 80u32,
+        day_of_year: 365u32,
+        done_count: 4u32,
+        intake_meals: 2u32,
+        intake_water: 5u32,
+        intake_coffee: 2u32,
+        intake_soda: 0u32,
+        card_pack_count: 1u32,
+        temp_c: 4i32,
+        wind_ms: 6i32,
+        hour: 11u32,
+        minute: 15u32,
+    }
+}
+
+pub fn all_plugin_manifests() -> Vec<PluginManifest> {
+    let v = Vec.with_capacity<PluginManifest>(17u64)
+    v.push(PluginManifest { id: "voxel-forest-weather", name: "Voxel Forest Live Weather (3D)", description: "Isometric 3D voxel woodland reacting to temperature, wind, and daylight", nominal_mode: "2bit", profile_hint: "GRAPHIC_VECTOR", refresh_seconds: 300u32, default_headline: "HAMMEL", category: "weather" })
+    v.push(PluginManifest { id: "acrylic-weather-cards", name: "Acrylic Weather Cards", description: "Daily 5-card collectible weather gallery with QR pack opener and acrylic pours", nominal_mode: "2bit", profile_hint: "HYBRID_UI_MEDIA", refresh_seconds: 3600u32, default_headline: "ACRYLIC WEATHER CARDS", category: "gallery" })
+    v.push(PluginManifest { id: "christmas-bauble-shaders", name: "Generative Ornaments", description: "Dual procedural ray-shaded glass ornaments with Fresnel reflections", nominal_mode: "2bit", profile_hint: "GENERATIVE_SHADER", refresh_seconds: 3600u32, default_headline: "GENERATIVE ORNAMENTS", category: "seasonal" })
+    v.push(PluginManifest { id: "christmas-hearth-shaders", name: "Christmas Hearth", description: "Stone fireplace with flickering flames and five customizable stockings", nominal_mode: "2bit", profile_hint: "GENERATIVE_SHADER", refresh_seconds: 3600u32, default_headline: "DAVID  MOR  FAR  MATHIAS  ANDREAS", category: "seasonal" })
+    v.push(PluginManifest { id: "christmas-rubberhose", name: "Rubber Hose Countdown", description: "Bold countdown to Christmas Eve with Santa hats and garland lights", nominal_mode: "1bit", profile_hint: "TEXT_QR_UI", refresh_seconds: 300u32, default_headline: "CHRISTMAS COUNTDOWN", category: "seasonal" })
+    v.push(PluginManifest { id: "daily-done-log", name: "Completed Tasks", description: "QR-linked completed-task log with follow-up notes and streak counter", nominal_mode: "1bit", profile_hint: "TEXT_QR_UI", refresh_seconds: 300u32, default_headline: "DONE TODAY", category: "productivity" })
+    v.push(PluginManifest { id: "daily-intake-log", name: "Daily Counters", description: "QR-linked customizable grid of daily counters for meals, water, coffee", nominal_mode: "1bit", profile_hint: "TEXT_QR_UI", refresh_seconds: 300u32, default_headline: "DAILY INTAKE LOG", category: "productivity" })
+    v.push(PluginManifest { id: "family-polaroid-collage", name: "Family Polaroid Collage", description: "Nine tilted Polaroid snapshots highlighting a featured frame each day", nominal_mode: "2bit", profile_hint: "PHOTO_PORTRAIT", refresh_seconds: 3600u32, default_headline: "FAMILY MOMENTS", category: "photo" })
+    v.push(PluginManifest { id: "christmas-family-photo", name: "Christmas Photo", description: "Single showcase photo framed in translucent smoked-glass border", nominal_mode: "2bit", profile_hint: "PHOTO_PORTRAIT", refresh_seconds: 3600u32, default_headline: "WINTER MEMORY", category: "photo" })
+    v.push(PluginManifest { id: "favrskov-news", name: "Din Avis Favrskov", description: "Three latest headlines in a bold 45-degree diagonal strip layout", nominal_mode: "1bit", profile_hint: "GRAPHIC_VECTOR", refresh_seconds: 3600u32, default_headline: "DIN AVIS FAVRSKOV", category: "news" })
+    v.push(PluginManifest { id: "ferro-cymatic-gallery", name: "Ferro-Cymatic Gallery", description: "Procedural Chladni resonance and magnetic field interference plates", nominal_mode: "2bit", profile_hint: "GENERATIVE_SHADER", refresh_seconds: 3600u32, default_headline: "FERRO-CYMATIC", category: "art" })
+    v.push(PluginManifest { id: "fox-manga-chronicles", name: "Fox Manga Chronicles", description: "Offline medieval manga comic strip with halftone screentones", nominal_mode: "1bit", profile_hint: "MANGA_INK", refresh_seconds: 3600u32, default_headline: "CHAPTER 01", category: "art" })
+    v.push(PluginManifest { id: "mondrian-year-left", name: "Mondrian Year - Days Left", description: "De Stijl Mondrian grid fused with days-left countdown and 365-day matrix", nominal_mode: "2bit", profile_hint: "GRAPHIC_VECTOR", refresh_seconds: 3600u32, default_headline: "YEAR REMAINING", category: "art" })
+    v.push(PluginManifest { id: "morning-phrases", name: "Good Morning 3000", description: "Daily morning greeting rotation with countdown to sunrise", nominal_mode: "1bit", profile_hint: "TEXT_QR_UI", refresh_seconds: 600u32, default_headline: "GOOD MORNING", category: "editorial" })
+    v.push(PluginManifest { id: "op-stripe-gallery", name: "Op-Stripe Vector Gallery", description: "Bold optical vector stripes with wave modulation and fill textures", nominal_mode: "2bit", profile_hint: "GRAPHIC_VECTOR", refresh_seconds: 3600u32, default_headline: "OP-STRIPE", category: "art" })
+    v.push(PluginManifest { id: "signal-compliment", name: "SIGNAL // NOISE", description: "Procedural line art resolving from noisy edges into daily compliment", nominal_mode: "1bit", profile_hint: "TEXT_QR_UI", refresh_seconds: 3600u32, default_headline: "SIGNAL // NOISE", category: "art" })
+    v.push(PluginManifest { id: "sudoku-light-countdown", name: "Hard-Edge Light Sudoku", description: "Post-Painterly triangle canvas with valid 9x9 Sudoku light milestones", nominal_mode: "2bit", profile_hint: "HYBRID_UI_MEDIA", refresh_seconds: 300u32, default_headline: "LIGHT SUDOKU", category: "games" })
+    v
+}
+
+pub fn find_plugin_manifest(id: str) -> Option<PluginManifest> {
+    let all = all_plugin_manifests()
+    for i in 0u64..all.len() {
+        if all[i].id == id { return .Some(all[i].clone()) }
+    }
+    .None
+}
+
+// Render any of the 17 plugins purely in Blood onto the 800x480 grayscale Canvas
+pub fn render_plugin_canvas(ctx: PluginRenderCtx, mut c: Canvas) -> bool {
+    let id = ctx.plugin_id
+    if id == "voxel-forest-weather" { render_voxel_forest_weather(ctx, mut c); true }
+    else if id == "acrylic-weather-cards" { render_acrylic_weather_cards(ctx, mut c); true }
+    else if id == "christmas-bauble-shaders" { render_christmas_baubles(ctx, mut c); true }
+    else if id == "christmas-hearth-shaders" { render_christmas_hearth(ctx, mut c); true }
+    else if id == "ferro-cymatic-gallery" { render_ferro_cymatic(ctx, mut c); true }
+    else if id == "op-stripe-gallery" { render_op_stripe(ctx, mut c); true }
+    else if id == "favrskov-news" { render_favrskov_news(ctx, mut c); true }
+    else if id == "morning-phrases" { render_morning_phrases(ctx, mut c); true }
+    else if id == "daily-done-log" { render_daily_done_log(ctx, mut c); true }
+    else if id == "daily-intake-log" { render_daily_intake_log(ctx, mut c); true }
+    else if id == "mondrian-year-left" { render_mondrian_year_left(ctx, mut c); true }
+    else if id == "signal-compliment" { render_signal_compliment(ctx, mut c); true }
+    else if id == "sudoku-light-countdown" { render_sudoku_light(ctx, mut c); true }
+    else if id == "christmas-rubberhose" { render_christmas_rubberhose(ctx, mut c); true }
+    else if id == "fox-manga-chronicles" { render_fox_manga(ctx, mut c); true }
+    else if id == "family-polaroid-collage" { render_family_polaroid(ctx, mut c); true }
+    else if id == "christmas-family-photo" { render_christmas_photo(ctx, mut c); true }
+    else { false }
+}
+
+pub fn render_plugin_frame(
+    ctx: PluginRenderCtx,
+    refresh_hint: u8,
+    mut c: Canvas,
+    mut scratch: EncoderScratch,
+) -> Option<(EncodedFrame, AdaptiveReport)> needs { std.sys.Clock } {
+    let manifest_opt = find_plugin_manifest(ctx.plugin_id)
+    let .Some(m) = manifest_opt else { return .None }
+    if !render_plugin_canvas(ctx, mut c) { return .None }
+    let (enc, rep) = encode_gray_adaptive(c.px.view_of(), m.profile_hint, refresh_hint, 0u8, mut scratch)
+    .Some((enc, rep))
+}

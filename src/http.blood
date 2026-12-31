@@ -1,0 +1,354 @@
+namespace bloodink
+
+// ============================================================================
+// BloodInk Native HTTP/1.1 Server (100% Pure Blood via std.os.tcp_listen)
+// Zero Express, zero Node.js, zero C files!
+// Implements TRMNL OG device sync protocol, OTA, Remote manifest, and full
+// Studio REST API with ultra-low idle RAM footprint.
+// ============================================================================
+
+priv fn http_send(fd: std.os.Fd, status: str, content_type: str, body: [u8]) needs { std.os.Libc } {
+    let hdr = std.bytes.Bytes.with_capacity(256u64)
+    hdr.push_str("HTTP/1.1 ${status}\r\nContent-Type: ${content_type}\r\nContent-Length: ${body.len()}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")
+    let _h = try { std.os.send_all(fd, hdr.view_of())? } catch { _ => () }
+    if body.len() > 0u64 {
+        let _b = try { std.os.send_all(fd, body)? } catch { _ => () }
+    }
+}
+
+priv fn http_json(fd: std.os.Fd, status: str, body: str) needs { std.os.Libc } {
+    let bytes: [u8] = body
+    http_send(fd, status, "application/json; charset=utf-8", bytes)
+}
+
+priv fn http_html(fd: std.os.Fd, body: str) needs { std.os.Libc } {
+    let bytes: [u8] = body
+    http_send(fd, "200 OK", "text/html; charset=utf-8", bytes)
+}
+
+priv fn parse_http_req(raw: str) -> (str, str, str, str) {
+    let hdr_end = try { raw.find("\r\n\r\n")? } catch { _ => raw.len() }
+    let body = if hdr_end + 4u64 < raw.len() { raw[(hdr_end + 4u64)..raw.len()].clone() } else { "" }
+    let line_end = try { raw.find("\r\n")? } catch { _ => hdr_end }
+    let first_line = raw[0u64..line_end].clone()
+    let parts = first_line.split(" ")
+    if parts.len() < 2u64 { return ("", "", "", "") }
+    let full = parts[1u64]
+    let q_pos: Option<u64> = try { .Some(full.find("?")?) } catch { _ => .None }
+    let path = if q_pos is .Some(q) { full[0u64..q].clone() } else { full.clone() }
+    let query = if q_pos is .Some(q) && q + 1u64 < full.len() { full[(q + 1u64)..full.len()].clone() } else { "" }
+    (parts[0u64].clone(), path, query, body)
+}
+
+priv fn ensure_plugin_rendered(mut st: AppState, plugin_id: str) -> bool needs { std.sys.Clock, std.sys.Fs } {
+    if find_cached_frame_idx(st, plugin_id) is .Some(_) { return true }
+    render_and_cache_plugin(mut st, plugin_id, INKD_REFRESH_AUTO)
+}
+
+priv fn handle_header_value(raw: str, name: str) -> str {
+    let lines = raw.split("\r\n")
+    for i in 1u64..lines.len() {
+        let ln = lines[i]
+        if ln.len() == 0u64 { break }
+        if ln.starts_with("${name}:") {
+            return ln[(name.len() + 1u64)..ln.len()].trim()
+        }
+    }
+    ""
+}
+
+pub fn handle_http_request(mut st: AppState, fd: std.os.Fd, raw: str) needs { std.os.Libc, std.sys.Clock, std.sys.Fs } {
+    let (method, path, query, body) = parse_http_req(raw)
+    if method.len() == 0u64 { return }
+
+    // --- TRMNL OG DEVICE SYNC ENDPOINT ---
+    if path == "/api/device/next" {
+        let dev_id = handle_header_value(raw, "X-InkDeck-Device-Id")
+        if dev_id.len() > 0u64 {
+            let mv_s = handle_header_value(raw, "X-InkDeck-Battery-Mv")
+            let pct_s = handle_header_value(raw, "X-InkDeck-Battery-Pct")
+            let fw = handle_header_value(raw, "X-InkDeck-Firmware")
+            let rssi_s = handle_header_value(raw, "X-InkDeck-Rssi")
+            let batt_mv = (try { std.num.parse_i64(mv_s)? } catch { _ => 4000i64 }).to_i32()
+            let batt_pct = (try { std.num.parse_u64(pct_s)? } catch { _ => 80u64 }).to_u32()
+            let rssi = (try { std.num.parse_i64(rssi_s)? } catch { _ => -55i64 }).to_i32()
+            let found = false
+            for i in 0u64..st.devices.len() {
+                if st.devices[i].device_id == dev_id {
+                    st.devices[i].firmware = fw.clone()
+                    st.devices[i].battery_mv = batt_mv
+                    st.devices[i].battery_pct = batt_pct
+                    st.devices[i].rssi = rssi
+                    st.devices[i].sync_count = st.devices[i].sync_count + 1u32
+                    found = true
+                    break
+                }
+            }
+            if !found {
+                st.devices.push(DeviceRecord {
+                    device_id: dev_id.clone(),
+                    device_name: "BloodInk-OG",
+                    firmware: fw,
+                    battery_mv: batt_mv,
+                    battery_pct: batt_pct,
+                    rssi,
+                    boot_count: 1u32,
+                    total_refreshes: 0u32,
+                    fast_streak: 0u32,
+                    last_render_ms: 0u32,
+                    last_hash: "",
+                    last_error: "",
+                    sync_count: 1u32,
+                })
+            }
+        }
+        let last_hash = handle_header_value(raw, "X-InkDeck-Last-Hash")
+        if query.contains("action=next") && st.playlists.len() > 0u64 {
+            if find_playlist_idx(st, st.active_playlist_id) is .Some(pi) {
+                let ids = st.playlists[pi].items.view_of()
+                let next_id = pick_next_plugin(mut st.playlists[pi].rotation, ids, st.rotation_mode, true)
+                if next_id.len() > 0u64 {
+                    st.active_plugin_id = next_id
+                    let _r = render_and_cache_plugin(mut st, st.active_plugin_id, INKD_REFRESH_AUTO)
+                }
+            }
+        }
+        let _ok = ensure_plugin_rendered(mut st, st.active_plugin_id)
+        let hash = ""
+        if find_cached_frame_idx(st, st.active_plugin_id) is .Some(ci) {
+            hash = st.frame_cache[ci].hash_hex.clone()
+        }
+        let force_clean = st.pending_clean || query.contains("action=clean")
+        let unchanged = !force_clean && hash.len() > 0u64 && hash == last_hash
+        if unchanged { st.unchanged_skips = st.unchanged_skips + 1u64 }
+        st.pending_clean = false
+        let ota_offer = if st.ota_version.len() > 0u64 && st.ota_bin_path.len() > 0u64 {
+            let dev_fw = handle_header_value(raw, "X-InkDeck-Firmware")
+            if dev_fw.len() > 0u64 && dev_fw != st.ota_version { "/api/device/ota" } else { "" }
+        } else { "" }
+        let sleep_s = if st.live_sync_mode { 20u32 } else { st.global_power.sleep_seconds }
+        let fc_s = if force_clean { "true" } else { "false" }
+        let un_s = if unchanged { "true" } else { "false" }
+        http_json(fd, "200 OK", "{\"ok\":true,\"unchanged\":${un_s},\"forceClean\":${fc_s},\"refreshMode\":\"${st.pending_refresh_mode}\",\"maxFastRefreshes\":4,\"sleepSeconds\":${sleep_s},\"pluginId\":\"${st.active_plugin_id}\",\"frameUrl\":\"/api/device/frame/${st.active_plugin_id}/${hash}.inkd\",\"frameHash\":\"${hash}\",\"otaUrl\":\"${ota_offer}\"}")
+        return
+    }
+
+    if path == "/api/device/ota" {
+        if st.ota_bin_path.len() > 0u64 {
+            let bin_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(st.ota_bin_path)?) } catch { _ => .None }
+            if bin_opt is .Some(bin) {
+                http_send(fd, "200 OK", "application/octet-stream", bin.view_of())
+                return
+            }
+        }
+        http_json(fd, "404 Not Found", "{\"ok\":false,\"error\":\"no_ota_staged\"}")
+        return
+    }
+
+    if path == "/api/device/clean" && method == "POST" {
+        st.pending_clean = true
+        add_health_event(mut st, "clean", "Scheduled anti-burn-in deep clean cycle")
+        http_json(fd, "200 OK", "{\"ok\":true,\"pendingClean\":true}")
+        return
+    }
+
+    if path.starts_with("/api/device/frame/") && path.ends_with(".inkd") {
+        let mid = path[18u64..path.len()].clone()
+        let parts = mid.split("/")
+        if parts.len() >= 1u64 {
+            let pid = parts[0u64]
+            let _ok = ensure_plugin_rendered(mut st, pid)
+            if find_cached_frame_idx(st, pid) is .Some(ci) {
+                http_send(fd, "200 OK", "application/octet-stream", st.frame_cache[ci].inkd_bytes.view_of())
+                return
+            }
+        }
+        http_json(fd, "404 Not Found", "{\"ok\":false,\"error\":\"frame_not_found\"}")
+        return
+    }
+
+    // --- CORE API ---
+    if path == "/api/status" {
+        http_json(fd, "200 OK", build_status_json(st))
+        return
+    }
+    if path == "/api/firmware" {
+        http_json(fd, "200 OK", firmware_comparison_json())
+        return
+    }
+    if path == "/api/plugins" {
+        let all = all_plugin_manifests()
+        let b = std.bytes.Bytes.with_capacity(2048u64)
+        b.push_str("{\"ok\":true,\"plugins\":[")
+        for i in 0u64..all.len() {
+            if i > 0u64 { b.push_byte(44u8) }
+            let p = all[i]
+            let act = if p.id == st.active_plugin_id { "true" } else { "false" }
+            b.push_str("{\"id\":\"${p.id}\",\"name\":")
+            j_esc(mut b, p.name)
+            b.push_str(",\"isActive\":${act},\"mode\":\"${p.nominal_mode}\",\"profile\":\"${p.profile_hint}\",\"refreshSeconds\":${p.refresh_seconds}}")
+        }
+        b.push_str("]}")
+        http_json(fd, "200 OK", b.to_str() ?? "{}")
+        return
+    }
+    if path == "/api/remote/manifest" {
+        http_json(fd, "200 OK", "{\"ok\":true,\"server\":\"BloodInk\",\"version\":\"${BLOODINK_VERSION}\",\"activePluginId\":\"${st.active_plugin_id}\",\"activePlaylistId\":\"${st.active_playlist_id}\",\"pluginsCount\":17,\"playlistsCount\":${st.playlists.len()}}")
+        return
+    }
+    if path == "/api/preview/current.png" {
+        let _ok = ensure_plugin_rendered(mut st, st.active_plugin_id)
+        if find_cached_frame_idx(st, st.active_plugin_id) is .Some(ci) {
+            http_send(fd, "200 OK", "image/png", st.frame_cache[ci].preview_png.view_of())
+            return
+        }
+    }
+    if path.starts_with("/api/plugins/") && path.ends_with("/preview.png") {
+        let pid = path[13u64..(path.len() - 12u64)].clone()
+        if ensure_plugin_rendered(mut st, pid) {
+            if find_cached_frame_idx(st, pid) is .Some(ci) {
+                http_send(fd, "200 OK", "image/png", st.frame_cache[ci].preview_png.view_of())
+                return
+            }
+        }
+        http_json(fd, "404 Not Found", "{\"ok\":false,\"error\":\"plugin_not_found\"}")
+        return
+    }
+    if path.starts_with("/api/plugins/") && path.ends_with("/raw.png") {
+        let pid = path[13u64..(path.len() - 8u64)].clone()
+        if ensure_plugin_rendered(mut st, pid) {
+            if find_cached_frame_idx(st, pid) is .Some(ci) {
+                http_send(fd, "200 OK", "image/png", st.frame_cache[ci].raw_png.view_of())
+                return
+            }
+        }
+        http_json(fd, "404 Not Found", "{\"ok\":false,\"error\":\"plugin_not_found\"}")
+        return
+    }
+    if path.starts_with("/api/plugins/") && path.ends_with("/render") && method == "POST" {
+        let pid = path[13u64..(path.len() - 7u64)].clone()
+        if render_and_cache_plugin(mut st, pid, INKD_REFRESH_AUTO) {
+            if find_cached_frame_idx(st, pid) is .Some(ci) {
+                let cf = st.frame_cache[ci]
+                http_json(fd, "200 OK", "{\"ok\":true,\"pluginId\":\"${pid}\",\"bpp\":${cf.bpp},\"crc32\":${cf.crc32},\"hash\":\"${cf.hash_hex}\",\"profile\":\"${cf.profile}\",\"elapsedUs\":${cf.elapsed_us},\"blackPct\":${cf.black_pct}}")
+                return
+            }
+        }
+        http_json(fd, "404 Not Found", "{\"ok\":false,\"error\":\"plugin_not_found\"}")
+        return
+    }
+    if path.starts_with("/api/plugins/") && path.ends_with("/activate") && method == "POST" {
+        let pid = path[13u64..(path.len() - 9u64)].clone()
+        if render_and_cache_plugin(mut st, pid, INKD_REFRESH_AUTO) {
+            st.active_plugin_id = pid.clone()
+            st.pending_activation = true
+            let _sv = save_state_snapshot(st)
+            http_json(fd, "200 OK", "{\"ok\":true,\"activePluginId\":\"${pid}\"}")
+            return
+        }
+        http_json(fd, "404 Not Found", "{\"ok\":false,\"error\":\"plugin_not_found\"}")
+        return
+    }
+    if path == "/api/playlist/step" && method == "POST" {
+        let all = all_plugin_manifests()
+        let cur: u64 = 0u64
+        for i in 0u64..all.len() {
+            if all[i].id == st.active_plugin_id { cur = i; break }
+        }
+        let next_i = if query.contains("dir=prev") {
+            if cur == 0u64 { all.len() - 1u64 } else { cur - 1u64 }
+        } else {
+            (cur + 1u64) % all.len()
+        }
+        st.active_plugin_id = all[next_i].id.clone()
+        let _r = render_and_cache_plugin(mut st, st.active_plugin_id, INKD_REFRESH_AUTO)
+        http_json(fd, "200 OK", "{\"ok\":true,\"activePluginId\":\"${st.active_plugin_id}\"}")
+        return
+    }
+    if path == "/api/recharge/reminder.ics" {
+        let ics = build_recharge_ics("BloodInk-OG", 42u32, 80u32)
+        let bytes: [u8] = ics
+        http_send(fd, "200 OK", "text/calendar; charset=utf-8", bytes)
+        return
+    }
+    if path == "/api/done" && method == "POST" {
+        let parsed: Option<std.json.Value> = try { .Some(std.json.decode<std.json.Value>(body)?) } catch { _ => .None }
+        let title = if body.len() > 0u64 {
+            match parsed {
+                .Some(doc) => jv_str(doc, "title") ?? "Done task",
+                .None => "Done task",
+            }
+        } else { "Done task" }
+        st.done_items.push(DoneItem { id: st.next_id, title: title.clone(), category: "TASK", note: "", ts: std.sys.Clock.now() / 1000000000u64 })
+        st.next_id = st.next_id + 1u64
+        let _r = render_and_cache_plugin(mut st, "daily-done-log", INKD_REFRESH_AUTO)
+        http_json(fd, "200 OK", "{\"ok\":true,\"count\":${st.done_items.len()}}")
+        return
+    }
+    if path == "/api/intake/bump" && method == "POST" {
+        let parsed_i: Option<std.json.Value> = try { .Some(std.json.decode<std.json.Value>(body)?) } catch { _ => .None }
+        if parsed_i is .Some(doc) {
+            let id = jv_str(doc, "id") ?? ""
+            let delta = jv_i64(doc, "delta") ?? 1i64
+            for i in 0u64..st.intake_boxes.len() {
+                if st.intake_boxes[i].id == id {
+                    let cur = st.intake_boxes[i].count.to_i64() + delta
+                    st.intake_boxes[i].count = std.num.max(0i64, cur).to_u32()
+                    break
+                }
+            }
+            let _r = render_and_cache_plugin(mut st, "daily-intake-log", INKD_REFRESH_AUTO)
+        }
+        http_json(fd, "200 OK", "{\"ok\":true}")
+        return
+    }
+    if path == "/api/cards/open-pack" && method == "POST" {
+        st.card_packs_opened = st.card_packs_opened + 1u32
+        let _r = render_and_cache_plugin(mut st, "acrylic-weather-cards", INKD_REFRESH_AUTO)
+        http_json(fd, "200 OK", "{\"ok\":true,\"packsOpened\":${st.card_packs_opened}}")
+        return
+    }
+    if path == "/api/settings" && method == "PUT" {
+        let parsed_s: Option<std.json.Value> = try { .Some(std.json.decode<std.json.Value>(body)?) } catch { _ => .None }
+        if parsed_s is .Some(doc) {
+            if jv_str(doc, "theme") is .Some(t) { st.theme = if t == "light" { "light" } else { "dark" } }
+            if jv_str(doc, "language") is .Some(l) { st.language = if l == "da" { "da" } else { "en" } }
+        }
+        let _sv = save_state_snapshot(st)
+        http_json(fd, "200 OK", "{\"ok\":true,\"theme\":\"${st.theme}\",\"language\":\"${st.language}\"}")
+        return
+    }
+
+    // --- EMBEDDED PURE-BLOOD STUDIO & COMPANION PAGES ---
+    http_html(fd, render_studio_page(path, st))
+}
+
+pub fn run_http_server(port: u16, data_dir: str) -> u8 needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let url = "http://127.0.0.1:${port}"
+    let st = make_app_state(data_dir, url)
+    // Pre-render active plugin immediately so first preview/sync is instant!
+    let _r = render_and_cache_plugin(mut st, st.active_plugin_id, INKD_REFRESH_AUTO)
+
+    let listener = try { std.os.tcp_listen(0u32, port, 32i32)? } catch {
+        _ => {
+            std.sys.Stdio.eprintln("[BloodInk] Failed to listen on port ${port}")
+            return 1u8
+        }
+    }
+    let _w = try { std.sys.Stdio.write_out("BloodInk v${BLOODINK_VERSION} listening on ${url} (100% Pure Blood, zero Chromium/Node)\n")? } catch { _ => () }
+
+    let rx = Vec.filled<u8>(16384u64, 0u8)
+    while true {
+        let client_opt: Option<std.os.Fd> = try { .Some(std.os.accept(listener)?) } catch { _ => .None }
+        let .Some(conn) = client_opt else { continue }
+        let n = try { std.os.recv(conn, mut rx)? } catch { _ => 0u64 }
+        if n > 0u64 {
+            let raw = std.text.from_utf8_slice(rx.view_of()[0u64..n]) ?? ""
+            handle_http_request(mut st, conn, raw)
+        }
+        let _sh = try { std.os.shutdown_write(conn)? } catch { _ => () }
+        let _cl = try { std.os.close(move conn)? } catch { _ => () }
+    }
+    let _cl_l = try { std.os.close(move listener)? } catch { _ => () }
+    0u8
+}

@@ -1,0 +1,11 @@
+Package {
+    name: "bloodink"
+    version: "2.0.0"
+    entry: "bloodink.main"
+    ffi: Ffi {}
+    windows: Windows {
+        product: "BloodInk"
+        description: "100% pure Blood replica of InkDeck 2.0: server, 17 plugins, adaptive e-paper engine, TRMNL OG firmware, and bugfix-only sync MCP"
+        company: "BloodInk Labs"
+    }
+}

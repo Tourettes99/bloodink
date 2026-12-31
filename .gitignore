@@ -1,0 +1,17 @@
+# Build outputs & generated ESP32-C3 staging
+/build/
+/*.exe
+/*.obj
+/*.pdb
+/*.ilk
+/*.ll
+/.blood-store/
+
+# Runtime state & caches
+/data/
+/backups/
+*.tmp
+*.log
+
+# Private credentials
+/firmware-config.local.blood

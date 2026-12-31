@@ -1,0 +1,324 @@
+namespace bloodink
+
+// ============================================================================
+// BloodInk Multi-Profile Atomic Store (100% Pure Blood)
+// Manages state, profiles (with SHA-256 PIN), playlists, Fair-Deck rotation,
+// bookings, power profiles, done-log, intake-log, weather-cards, pins,
+// timeline/health events, frame cache, and backup export/import.
+// ============================================================================
+
+pub struct ProfileEntry {
+    id: str
+    name: str
+    avatar: str
+    color: str
+    pin_hash: str
+    is_primary: bool
+}
+
+pub struct PlaylistDef {
+    id: str
+    name: str
+    items: Vec<str>
+    power: PowerProfile
+    rotation: PlaylistRotation
+}
+
+pub struct DoneItem {
+    id: u64
+    title: str
+    category: str
+    note: str
+    ts: u64
+}
+
+pub struct IntakeBox {
+    id: str
+    label: str
+    count: u32
+}
+
+pub struct HealthEvent {
+    ts: u64
+    kind: str
+    message: str
+}
+
+pub struct DeviceRecord {
+    device_id: str
+    device_name: str
+    firmware: str
+    battery_mv: i32
+    battery_pct: u32
+    rssi: i32
+    boot_count: u32
+    total_refreshes: u32
+    fast_streak: u32
+    last_render_ms: u32
+    last_hash: str
+    last_error: str
+    sync_count: u32
+}
+
+pub struct CachedFrame {
+    plugin_id: str
+    hash_hex: str
+    crc32: u32
+    bpp: u8
+    profile: str
+    algorithm: str
+    confidence: u32
+    elapsed_us: u64
+    black_pct: f64
+    inkd_bytes: Vec<u8>
+    preview_png: Vec<u8>
+    raw_png: Vec<u8>
+}
+
+pub struct AppState {
+    data_dir: str
+    server_url: str
+    active_profile_id: str
+    profiles: Vec<ProfileEntry>
+    playback_mode: str // "single" | "playlist"
+    rotation_mode: str // "fair-deck" | "round-robin"
+    auto_pace: bool
+    active_plugin_id: str
+    active_playlist_id: str
+    fallback_playlist_id: str
+    schedule_enabled: bool
+    playlists: Vec<PlaylistDef>
+    schedules: Vec<ScheduleRule>
+    global_power: PowerProfile
+    live_sync_mode: bool
+    pending_activation: bool
+    pending_clean: bool
+    pending_refresh_mode: str
+    peek_plugin_id: str
+    peek_remaining_ticks: u32
+    peek_step_seconds: u32
+    peek_prev_plugin_id: str
+    done_items: Vec<DoneItem>
+    intake_boxes: Vec<IntakeBox>
+    card_packs_opened: u32
+    pinned_recipes: Vec<str>
+    health_log: Vec<HealthEvent>
+    devices: Vec<DeviceRecord>
+    frame_cache: Vec<CachedFrame>
+    language: str // "en" | "da"
+    theme: str    // "dark" | "light"
+    canvas: Canvas
+    scratch: EncoderScratch
+    next_id: u64
+    unchanged_skips: u64
+    total_renders: u64
+    ota_version: str
+    ota_bin_path: str
+}
+
+pub fn make_app_state(data_dir: str, server_url: str) -> AppState {
+    let std_items = Vec.new<str>()
+    std_items.push("morning-phrases")
+    std_items.push("voxel-forest-weather")
+    std_items.push("favrskov-news")
+    std_items.push("sudoku-light-countdown")
+
+    let art_items = Vec.new<str>()
+    art_items.push("ferro-cymatic-gallery")
+    art_items.push("op-stripe-gallery")
+    art_items.push("fox-manga-chronicles")
+    art_items.push("family-polaroid-collage")
+    art_items.push("mondrian-year-left")
+    art_items.push("signal-compliment")
+
+    let tasks_items = Vec.new<str>()
+    tasks_items.push("daily-done-log")
+    tasks_items.push("daily-intake-log")
+    tasks_items.push("acrylic-weather-cards")
+
+    let seasonal_items = Vec.new<str>()
+    seasonal_items.push("christmas-rubberhose")
+    seasonal_items.push("christmas-bauble-shaders")
+    seasonal_items.push("christmas-hearth-shaders")
+    seasonal_items.push("christmas-family-photo")
+
+    let def_pwr = PowerProfile {
+        enabled: true,
+        sleep_seconds: 3600u32,
+        active_window_enabled: true,
+        window_start_min: 420u32,  // 07:00
+        window_end_min: 1325u32,   // 22:05
+    }
+
+    let playlists = Vec.new<PlaylistDef>()
+    playlists.push(PlaylistDef { id: "standard", name: "Standard", items: std_items, power: def_pwr, rotation: make_rotation() })
+    playlists.push(PlaylistDef { id: "art", name: "Art Gallery", items: art_items, power: def_pwr, rotation: make_rotation() })
+    playlists.push(PlaylistDef { id: "overblik", name: "Daily Overview", items: tasks_items, power: def_pwr, rotation: make_rotation() })
+    playlists.push(PlaylistDef { id: "seasonal", name: "Seasonal", items: seasonal_items, power: def_pwr, rotation: make_rotation() })
+
+    let profiles = Vec.new<ProfileEntry>()
+    profiles.push(ProfileEntry { id: "default", name: "Default", avatar: "FX", color: "#be123c", pin_hash: "", is_primary: true })
+
+    let intake = Vec.new<IntakeBox>()
+    intake.push(IntakeBox { id: "meals", label: "Meals", count: 2u32 })
+    intake.push(IntakeBox { id: "water", label: "Water", count: 5u32 })
+    intake.push(IntakeBox { id: "coffee", label: "Coffee", count: 2u32 })
+    intake.push(IntakeBox { id: "soda", label: "Soda", count: 0u32 })
+
+    let done = Vec.new<DoneItem>()
+    done.push(DoneItem { id: 1u64, title: "Port adaptive e-paper engine to pure Blood", category: "DEV", note: "Zero subprocesses", ts: 0u64 })
+    done.push(DoneItem { id: 2u64, title: "Rebuild all 17 plugins in Blood", category: "DEV", note: "Zero Chromium", ts: 0u64 })
+
+    AppState {
+        data_dir: data_dir.clone(),
+        server_url: server_url.clone(),
+        active_profile_id: "default",
+        profiles,
+        playback_mode: "playlist",
+        rotation_mode: "fair-deck",
+        auto_pace: false,
+        active_plugin_id: "voxel-forest-weather",
+        active_playlist_id: "standard",
+        fallback_playlist_id: "standard",
+        schedule_enabled: true,
+        playlists,
+        schedules: Vec.new<ScheduleRule>(),
+        global_power: def_pwr,
+        live_sync_mode: false,
+        pending_activation: false,
+        pending_clean: false,
+        pending_refresh_mode: "auto",
+        peek_plugin_id: "",
+        peek_remaining_ticks: 0u32,
+        peek_step_seconds: 20u32,
+        peek_prev_plugin_id: "",
+        done_items: done,
+        intake_boxes: intake,
+        card_packs_opened: 1u32,
+        pinned_recipes: Vec.new<str>(),
+        health_log: Vec.new<HealthEvent>(),
+        devices: Vec.new<DeviceRecord>(),
+        frame_cache: Vec.new<CachedFrame>(),
+        language: "en",
+        theme: "dark",
+        canvas: make_canvas(244u8),
+        scratch: make_encoder_scratch(),
+        next_id: 3u64,
+        unchanged_skips: 0u64,
+        total_renders: 0u64,
+        ota_version: "",
+        ota_bin_path: "",
+    }
+}
+
+pub fn add_health_event(mut st: AppState, kind: str, msg: str) needs { std.sys.Clock } {
+    let ts = std.sys.Clock.now() / 1000000000u64
+    st.health_log.push(HealthEvent { ts, kind: kind.clone(), message: msg.clone() })
+    if st.health_log.len() > 200u64 {
+        let trimmed = Vec.with_capacity<HealthEvent>(150u64)
+        for i in (st.health_log.len() - 150u64)..st.health_log.len() {
+            trimmed.push(st.health_log[i].clone())
+        }
+        st.health_log = trimmed
+    }
+}
+
+pub fn find_cached_frame_idx(st: AppState, plugin_id: str) -> Option<u64> {
+    for i in 0u64..st.frame_cache.len() {
+        if st.frame_cache[i].plugin_id == plugin_id { return .Some(i) }
+    }
+    .None
+}
+
+pub fn find_playlist_idx(st: AppState, playlist_id: str) -> Option<u64> {
+    for i in 0u64..st.playlists.len() {
+        if st.playlists[i].id == playlist_id { return .Some(i) }
+    }
+    .None
+}
+
+pub fn render_and_cache_plugin(mut st: AppState, plugin_id: str, refresh_hint: u8) -> bool needs { std.sys.Clock, std.sys.Fs } {
+    let ctx = default_render_ctx(plugin_id)
+    ctx.server_url = st.server_url.clone()
+    ctx.done_count = st.done_items.len().to_u32()
+    ctx.card_pack_count = st.card_packs_opened
+    for i in 0u64..st.intake_boxes.len() {
+        let b = st.intake_boxes[i]
+        if b.id == "meals" { ctx.intake_meals = b.count }
+        else if b.id == "water" { ctx.intake_water = b.count }
+        else if b.id == "coffee" { ctx.intake_coffee = b.count }
+        else if b.id == "soda" { ctx.intake_soda = b.count }
+    }
+    if st.devices.len() > 0u64 {
+        ctx.battery_pct = st.devices[0u64].battery_pct
+    }
+    match render_plugin_frame(ctx, refresh_hint, mut st.canvas, mut st.scratch) {
+        .Some((enc, rep)) => {
+            let preview_png = encode_epaper_preview_png(st.scratch.levels.view_of(), DISPLAY_WIDTH, DISPLAY_HEIGHT, enc.bpp)
+            let raw_png = encode_gray_png(st.canvas.px.view_of(), DISPLAY_WIDTH, DISPLAY_HEIGHT)
+            let frame_dir = "${st.data_dir}/frames/${plugin_id}"
+            let _mk = try { std.sys.Fs.make_dir_all(frame_dir)?; true } catch { _ => false }
+            let _w1 = try { std.sys.Fs.write("${frame_dir}/latest.inkd", enc.inkd_bytes.clone())?; true } catch { _ => false }
+            let _w2 = try { std.sys.Fs.write("${frame_dir}/${enc.hash_hex}.inkd", enc.inkd_bytes.clone())?; true } catch { _ => false }
+            let _w3 = try { std.sys.Fs.write("${frame_dir}/preview.png", preview_png.clone())?; true } catch { _ => false }
+            let _w4 = try { std.sys.Fs.write("${frame_dir}/raw.png", raw_png.clone())?; true } catch { _ => false }
+
+            let cf = CachedFrame {
+                plugin_id: plugin_id.clone(),
+                hash_hex: enc.hash_hex.clone(),
+                crc32: enc.crc32,
+                bpp: enc.bpp,
+                profile: rep.profile.clone(),
+                algorithm: rep.algorithm.clone(),
+                confidence: rep.confidence,
+                elapsed_us: rep.elapsed_us,
+                black_pct: enc.black_pct,
+                inkd_bytes: enc.inkd_bytes,
+                preview_png,
+                raw_png,
+            }
+            match find_cached_frame_idx(st, plugin_id) {
+                .Some(i) => { st.frame_cache[i] = cf }
+                .None => { st.frame_cache.push(cf) }
+            }
+            st.total_renders = st.total_renders + 1u64
+            add_health_event(mut st, "render", "Rendered ${plugin_id} (${enc.bpp}bpp ${rep.profile} in ${rep.elapsed_us}us)")
+            true
+        }
+        .None => false,
+    }
+}
+
+pub fn save_state_snapshot(st: AppState) -> bool needs { std.sys.Fs } {
+    let _mk = try { std.sys.Fs.make_dir_all(st.data_dir)?; true } catch { _ => false }
+    let json = build_status_json(st)
+    let tmp = "${st.data_dir}/state.json.tmp"
+    let dst = "${st.data_dir}/state.json"
+    let ok = try {
+        std.sys.write_text(tmp, json)?
+        std.sys.Fs.rename(tmp, dst)?
+        true
+    } catch { _ => false }
+    ok
+}
+
+pub fn j_esc(mut b: std.bytes.Bytes, s: str) {
+    std.json.push_str_with(mut b, s, std.json.PutStrOptions {})
+}
+
+pub fn build_status_json(st: AppState) -> str {
+    let batt: u32 = if st.devices.len() > 0u64 { st.devices[0u64].battery_pct } else { 80u32 }
+    let p_rules: [ScheduleRule] = st.schedules.view_of()
+    let empty_pp: [PowerProfile] = []
+    let pwr = estimate_battery_7day(st.global_power, batt, p_rules, empty_pp)
+    let all = all_plugin_manifests()
+    let b = std.bytes.Bytes.with_capacity(2048u64)
+    b.push_str("{\"ok\":true,\"version\":\"${BLOODINK_VERSION}\",\"firmwareVersion\":\"${BLOODINK_FW_VERSION}\",\"engine\":\"pure-blood\",\"activeProfileId\":\"${st.active_profile_id}\",\"activePluginId\":\"${st.active_plugin_id}\",\"activePlaylistId\":\"${st.active_playlist_id}\",\"playbackMode\":\"${st.playback_mode}\",\"rotationMode\":\"${st.rotation_mode}\",\"pluginsCount\":${all.len()},\"playlistsCount\":${st.playlists.len()},\"totalRenders\":${st.total_renders},\"unchangedSkips\":${st.unchanged_skips},\"theme\":\"${st.theme}\",\"language\":\"${st.language}\",\"power\":{\"sleepSeconds\":${st.global_power.sleep_seconds},\"wakesPerDay\":${pwr.wakes_per_day},\"mahPerDay\":${pwr.mah_per_day},\"fullChargeDays\":${pwr.full_charge_days},\"remainingDays\":${pwr.remaining_days},\"savingsPct\":${pwr.savings_pct}},\"devices\":[")
+    for i in 0u64..st.devices.len() {
+        if i > 0u64 { b.push_byte(44u8) }
+        let d = st.devices[i]
+        b.push_str("{\"deviceId\":\"${d.device_id}\",\"deviceName\":\"${d.device_name}\",\"firmware\":\"${d.firmware}\",\"batteryMv\":${d.battery_mv},\"batteryPct\":${d.battery_pct},\"rssi\":${d.rssi},\"syncCount\":${d.sync_count},\"totalRefreshes\":${d.total_refreshes}}")
+    }
+    b.push_str("]}")
+    b.to_str() ?? "{}"
+}

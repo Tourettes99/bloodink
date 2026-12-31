@@ -1,0 +1,182 @@
+namespace bloodink
+
+// ============================================================================
+// BloodInk Conflict-Free Playlist Booking Engine (100% Pure Blood)
+// Supports daily, weekly, monthly, yearly, period, and custom filter rules
+// with active/ignore toggles and deterministic overlap detection.
+// ============================================================================
+
+@derive(Copy)
+pub struct SimpleTime {
+    year: u32
+    month: u32   // 1..12
+    day: u32     // 1..31
+    weekday: u32 // 0=Sun..6=Sat
+    minute_of_day: u32 // 0..1439
+}
+
+pub struct ScheduleRule {
+    id: str
+    playlist_id: str
+    label: str
+    rule_type: str // daily | weekly | monthly | yearly | period | custom
+    use_time: bool
+    use_weekdays: bool
+    use_month_days: bool
+    use_year_range: bool
+    start_min: u32 // 0..1439
+    end_min: u32   // 0..1439
+    weekday_mask: u8 // bit 0=Sun..6=Sat
+    month_day_mask: u32 // bit 0=day1..30=day31
+    start_month: u32
+    start_day: u32
+    end_month: u32
+    end_day: u32
+}
+
+pub struct ConflictInfo {
+    conflicts: bool
+    with_id: str
+    with_label: str
+    reason: str
+}
+
+pub fn parse_hhmm(s: str) -> Option<u32> {
+    let parts = s.trim().split(":")
+    if parts.len() != 2u64 { return .None }
+    let hh = try { std.num.parse_u64(parts[0u64])? } catch { _ => return .None }
+    let mm = try { std.num.parse_u64(parts[1u64])? } catch { _ => return .None }
+    if hh >= 24u64 || mm >= 60u64 { return .None }
+    .Some((hh * 60u64 + mm).to_u32())
+}
+
+pub fn format_hhmm(min_of_day: u32) -> str {
+    let m = min_of_day % 1440u32
+    let hh = m / 60u32
+    let mm = m % 60u32
+    let hs = if hh < 10u32 { "0${hh}" } else { "${hh}" }
+    let ms = if mm < 10u32 { "0${mm}" } else { "${mm}" }
+    "${hs}:${ms}"
+}
+
+pub fn matches_time_window(minute_of_day: u32, start_min: u32, end_min: u32) -> bool {
+    if start_min == end_min { return true }
+    if start_min < end_min {
+        minute_of_day >= start_min && minute_of_day < end_min
+    } else {
+        // Overnight window (e.g. 22:15 -> 09:30)
+        minute_of_day >= start_min || minute_of_day < end_min
+    }
+}
+
+priv fn md_key(month: u32, day: u32) -> u32 {
+    month * 100u32 + day
+}
+
+pub fn rule_matches(rule: ScheduleRule, t: SimpleTime) -> bool {
+    if rule.use_time && !matches_time_window(t.minute_of_day, rule.start_min, rule.end_min) {
+        return false
+    }
+    if rule.use_weekdays {
+        let bit: u8 = 1u8 << (t.weekday & 7u32).to_u8()
+        if (rule.weekday_mask & bit) == 0u8 { return false }
+    }
+    if rule.use_month_days && t.day >= 1u32 && t.day <= 31u32 {
+        let bit: u32 = 1u32 << (t.day - 1u32)
+        if (rule.month_day_mask & bit) == 0u32 { return false }
+    }
+    if rule.use_year_range {
+        let cur = md_key(t.month, t.day)
+        let s = md_key(rule.start_month, rule.start_day)
+        let e = md_key(rule.end_month, rule.end_day)
+        let ok = if s <= e { cur >= s && cur <= e } else { cur >= s || cur <= e }
+        if !ok { return false }
+    }
+    true
+}
+
+priv fn time_windows_overlap(a_s: u32, a_e: u32, b_s: u32, b_e: u32) -> bool {
+    if a_s == a_e || b_s == b_e { return true }
+    // Sample every 15 minutes across the 24-hour ring (exact for minute-aligned bookings)
+    let m: u32 = 0u32
+    while m < 1440u32 {
+        if matches_time_window(m, a_s, a_e) && matches_time_window(m, b_s, b_e) {
+            return true
+        }
+        m = m + 15u32
+    }
+    false
+}
+
+priv fn year_ranges_overlap(a: ScheduleRule, b: ScheduleRule) -> bool {
+    if !a.use_year_range || !b.use_year_range { return true }
+    let as_k = md_key(a.start_month, a.start_day)
+    let ae_k = md_key(a.end_month, a.end_day)
+    let bs_k = md_key(b.start_month, b.start_day)
+    let be_k = md_key(b.end_month, b.end_day)
+    for m in 1u32..=12u32 {
+        for d in 1u32..=31u32 {
+            let k = md_key(m, d)
+            let in_a = if as_k <= ae_k { k >= as_k && k <= ae_k } else { k >= as_k || k <= ae_k }
+            let in_b = if bs_k <= be_k { k >= bs_k && k <= be_k } else { k >= bs_k || k <= be_k }
+            if in_a && in_b { return true }
+        }
+    }
+    false
+}
+
+pub fn check_conflict(candidate: ScheduleRule, existing: [ScheduleRule], ignore_id: str) -> ConflictInfo {
+    for i in 0u64..existing.len() {
+        let ex = existing[i]
+        if ignore_id.len() > 0u64 && ex.id == ignore_id { continue }
+        let wk_hit = if candidate.use_weekdays && ex.use_weekdays {
+            (candidate.weekday_mask & ex.weekday_mask) != 0u8
+        } else {
+            true
+        }
+        if !wk_hit { continue }
+        let md_hit = if candidate.use_month_days && ex.use_month_days {
+            (candidate.month_day_mask & ex.month_day_mask) != 0u32
+        } else {
+            true
+        }
+        if !md_hit { continue }
+        if !year_ranges_overlap(candidate, ex) { continue }
+        let tm_hit = if candidate.use_time && ex.use_time {
+            time_windows_overlap(candidate.start_min, candidate.end_min, ex.start_min, ex.end_min)
+        } else {
+            true
+        }
+        if tm_hit {
+            let w_txt = "${format_hhmm(ex.start_min)}-${format_hhmm(ex.end_min)}"
+            return ConflictInfo {
+                conflicts: true,
+                with_id: ex.id.clone(),
+                with_label: ex.label.clone(),
+                reason: "Overlaps with '${ex.label}' (${w_txt})",
+            }
+        }
+    }
+    ConflictInfo { conflicts: false, with_id: "", with_label: "", reason: "" }
+}
+
+pub fn resolve_active_playlist(rules: [ScheduleRule], t: SimpleTime, fallback_playlist_id: str) -> str {
+    for i in 0u64..rules.len() {
+        if rule_matches(rules[i], t) {
+            return rules[i].playlist_id.clone()
+        }
+    }
+    fallback_playlist_id.clone()
+}
+
+pub fn compute_auto_pace_seconds(rule: ScheduleRule, item_count: u64, base_sleep_sec: u32, min_sleep_sec: u32) -> Option<u32> {
+    if !rule.use_time || item_count <= 1u64 || rule.start_min == rule.end_min { return .None }
+    let dur_min = if rule.end_min > rule.start_min {
+        rule.end_min - rule.start_min
+    } else {
+        1440u32 - rule.start_min + rule.end_min
+    }
+    let ideal = (dur_min * 60u32) / item_count.to_u32()
+    if ideal >= base_sleep_sec { return .None }
+    .Some(std.num.max(min_sleep_sec, ideal))
+}

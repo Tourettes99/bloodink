@@ -1,0 +1,129 @@
+namespace bloodink
+
+// ============================================================================
+// BloodInk 7-Day Physics-Based Battery Estimator (100% Pure Blood)
+// Evaluates 2,016 five-minute slots matching InkDeck 2.0 power model:
+//   BATTERY_CAPACITY_MAH = 2000.0
+//   SLEEP_BASE_MAH_PER_DAY = 1.6  (~25 uA deep sleep + LiPo self-discharge)
+//   WAKE_COST_MAH = 0.132         (~5s Wi-Fi + e-paper refresh @ ~95 mA avg)
+//   MAX_ESTIMATED_DAYS = 540.0
+// Also generates downloadable .ics recharge calendar reminders.
+// ============================================================================
+
+pub const BATTERY_CAPACITY_MAH: f64 = 2000.0
+pub const SLEEP_BASE_MAH_PER_DAY: f64 = 1.6
+pub const WAKE_COST_MAH: f64 = 0.132
+pub const MAX_ESTIMATED_DAYS: f64 = 540.0
+pub const MIN_SLEEP_SECONDS: u32 = 15u32
+pub const MAX_SLEEP_SECONDS: u32 = 604800u32
+
+@derive(Copy)
+pub struct PowerProfile {
+    enabled: bool
+    sleep_seconds: u32
+    active_window_enabled: bool
+    window_start_min: u32
+    window_end_min: u32
+}
+
+pub struct PowerReport {
+    wakes_per_day: f64
+    mah_per_day: f64
+    pct_per_day: f64
+    full_charge_days: f64
+    remaining_days: f64
+    baseline_days: f64
+    savings_pct: f64
+    slots_active: u32
+    slots_total: u32
+}
+
+pub fn clamp_sleep_seconds(sec: u32) -> u32 {
+    std.num.clamp(sec, MIN_SLEEP_SECONDS, MAX_SLEEP_SECONDS)
+}
+
+pub fn estimate_battery_7day(
+    global_prof: PowerProfile,
+    battery_pct: u32,
+    rules: [ScheduleRule],
+    playlist_profs: [PowerProfile],
+) -> PowerReport {
+    // 7 days * 24 hours * 12 five-minute slots = 2,016 slots
+    let total_slots: u32 = 2016u32
+    let total_wakes: f64 = 0.0
+    let active_slots: u32 = 0u32
+
+    for slot in 0u32..total_slots {
+        let day = slot / 288u32
+        let min_of_day = (slot % 288u32) * 5u32
+        let t = SimpleTime {
+            year: 2026u32,
+            month: 12u32,
+            day: 25u32 + day,
+            weekday: (5u32 + day) % 7u32,
+            minute_of_day: min_of_day,
+        }
+        let prof = global_prof
+        // Check if a scheduled rule overrides power profile
+        for r_i in 0u64..rules.len() {
+            if rule_matches(rules[r_i], t) && r_i < playlist_profs.len() && playlist_profs[r_i].enabled {
+                prof = playlist_profs[r_i]
+                break
+            }
+        }
+        let is_active = if prof.active_window_enabled {
+            matches_time_window(min_of_day, prof.window_start_min, prof.window_end_min)
+        } else {
+            true
+        }
+        if is_active {
+            active_slots = active_slots + 1u32
+            let sleep_s = clamp_sleep_seconds(prof.sleep_seconds).to_f64()
+            total_wakes = total_wakes + (300.0 / sleep_s)
+        }
+    }
+
+    let wakes_per_day = total_wakes / 7.0
+    let mah_per_day = SLEEP_BASE_MAH_PER_DAY + wakes_per_day * WAKE_COST_MAH
+    let pct_per_day = (mah_per_day / BATTERY_CAPACITY_MAH) * 100.0
+    let raw_full = BATTERY_CAPACITY_MAH / mah_per_day
+    let full_days = if raw_full > MAX_ESTIMATED_DAYS { MAX_ESTIMATED_DAYS } else { raw_full }
+    let batt_frac = std.num.clamp(battery_pct, 0u32, 100u32).to_f64() / 100.0
+    let rem_days = full_days * batt_frac
+
+    // Unoptimized baseline: 5-min refresh 24/7 (288 wakes/day)
+    let base_mah = SLEEP_BASE_MAH_PER_DAY + 288.0 * WAKE_COST_MAH
+    let base_days = BATTERY_CAPACITY_MAH / base_mah
+    let savings = if base_mah > 0.0 {
+        let s = (1.0 - mah_per_day / base_mah) * 100.0
+        if s < 0.0 { 0.0 } else { s }
+    } else { 0.0 }
+
+    PowerReport {
+        wakes_per_day,
+        mah_per_day,
+        pct_per_day,
+        full_charge_days: full_days,
+        remaining_days: rem_days,
+        baseline_days: base_days,
+        savings_pct: savings,
+        slots_active: active_slots,
+        slots_total: total_slots,
+    }
+}
+
+pub fn build_recharge_ics(device_name: str, days_until: u32, battery_pct: u32) -> str {
+    let b = std.bytes.Bytes.with_capacity(512u64)
+    b.push_str("BEGIN:VCALENDAR\r\n")
+    b.push_str("VERSION:2.0\r\n")
+    b.push_str("PRODID:-//BloodInk Labs//TRMNL OG Recharge Planner//EN\r\n")
+    b.push_str("BEGIN:VEVENT\r\n")
+    b.push_str("UID:bloodink-recharge-${days_until}-${battery_pct}@local\r\n")
+    b.push_str("SUMMARY:Recharge ${device_name} (est. in ${days_until} days)\r\n")
+    b.push_str("DESCRIPTION:BloodInk 7-day battery model estimate from ${battery_pct}% remaining.\r\n")
+    b.push_str("DTSTART:20270115T090000Z\r\n")
+    b.push_str("DTEND:20270115T110000Z\r\n")
+    b.push_str("END:VEVENT\r\n")
+    b.push_str("END:VCALENDAR\r\n")
+    b.to_str() ?? ""
+}

@@ -1,0 +1,114 @@
+namespace bloodink
+
+// ============================================================================
+// BloodInk v2.0.0 — Unified Pure-Blood Entrypoint
+// Commands:
+//   bloodink serve [port]          Start native HTTP server + Web Studio
+//   bloodink mcp                   Run exclusive bugfix-sync MCP server (stdio)
+//   bloodink list                  List all 17 pure-Blood plugins
+//   bloodink render <plugin-id>    Render plugin to data/frames/<id>/ (.inkd + PNG)
+//   bloodink render-all            Render all 17 plugins and print benchmark table
+//   bloodink fw-info               Show BloodInk Firmware v2.0.0 improvements
+//   bloodink fw-emit [out-dir]     Emit gitignored ESP32-C3 PlatformIO project
+//   bloodink fw-build-ota [out]    Build real ESP32-C3 OTA .bin via PlatformIO
+//   bloodink status                Print system parity & status JSON
+// ============================================================================
+
+priv fn print_line(s: str) needs { std.sys.Stdio } {
+    let _r = try { std.sys.Stdio.write_out("${s}\n")? } catch { _ => () }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        provide { std.os.Libc } {
+            let args = std.os.args()
+            let cmd = if args.len() > 0u64 { args[0u64] } else { "serve" }
+
+            if cmd == "help" || cmd == "--help" || cmd == "-h" {
+                print_line("BloodInk v${BLOODINK_VERSION} (100% Pure Blood TRMNL OG E-Paper Platform)")
+                print_line("  serve [port]            Start native HTTP server & Web Studio (default 8788)")
+                print_line("  mcp                     Run exclusive bugfix-only sync MCP over stdio")
+                print_line("  list                    List all 17 pure-Blood plugins")
+                print_line("  render <plugin-id>      Render plugin (.inkd + preview.png + raw.png)")
+                print_line("  render-all              Render all 17 plugins + adaptive benchmark stats")
+                print_line("  fw-info                 Inspect BloodInk Firmware v2.0.0 details")
+                print_line("  fw-emit [dir]           Emit ESP32-C3 PlatformIO project from firmware.blood")
+                print_line("  fw-build-ota [dir]      Compile ESP32-C3 OTA .bin via PlatformIO")
+                print_line("  status                  Show system status JSON")
+                return 0u8
+            }
+            if cmd == "mcp" {
+                return run_mcp_stdio()
+            }
+            if cmd == "list" {
+                let all = all_plugin_manifests()
+                for i in 0u64..all.len() {
+                    let p = all[i]
+                    print_line("${p.id}  [${p.nominal_mode}]  ${p.profile_hint}  ${p.refresh_seconds}s  - ${p.name}")
+                }
+                return 0u8
+            }
+            if cmd == "fw-info" {
+                print_line(firmware_comparison_json())
+                return 0u8
+            }
+            if cmd == "fw-emit" {
+                let out_dir = if args.len() > 1u64 { args[1u64] } else { "build/esp32c3" }
+                if emit_esp32c3_build_tree(out_dir) {
+                    print_line("{\"ok\":true,\"outDir\":\"${out_dir}\"}")
+                    return 0u8
+                }
+                print_line("{\"ok\":false,\"error\":\"emit_failed\"}")
+                return 1u8
+            }
+            if cmd == "fw-build-ota" {
+                let out_dir = if args.len() > 1u64 { args[1u64] } else { "build/esp32c3" }
+                let res = build_ota_with_pio("${LEGACY_DESKTOP_PATH}\\firmware", out_dir)
+                print_line(res)
+                return if res.contains("\"ok\":true") { 0u8 } else { 1u8 }
+            }
+            if cmd == "render" {
+                let pid = if args.len() > 1u64 { args[1u64] } else { "voxel-forest-weather" }
+                let st = make_app_state("data", "http://127.0.0.1:8788")
+                if render_and_cache_plugin(mut st, pid, INKD_REFRESH_AUTO) {
+                    if find_cached_frame_idx(st, pid) is .Some(ci) {
+                        let cf = st.frame_cache[ci]
+                        print_line("{\"ok\":true,\"pluginId\":\"${pid}\",\"bpp\":${cf.bpp},\"bytes\":${cf.inkd_bytes.len()},\"crc32\":${cf.crc32},\"hash\":\"${cf.hash_hex}\",\"profile\":\"${cf.profile}\",\"elapsedUs\":${cf.elapsed_us},\"blackPct\":${cf.black_pct}}")
+                        return 0u8
+                    }
+                }
+                print_line("{\"ok\":false,\"error\":\"unknown_plugin\"}")
+                return 1u8
+            }
+            if cmd == "render-all" {
+                let st = make_app_state("data", "http://127.0.0.1:8788")
+                let all = all_plugin_manifests()
+                let total_us: u64 = 0u64
+                for i in 0u64..all.len() {
+                    let pid = all[i].id
+                    if render_and_cache_plugin(mut st, pid, INKD_REFRESH_AUTO) {
+                        if find_cached_frame_idx(st, pid) is .Some(ci) {
+                            let cf = st.frame_cache[ci]
+                            total_us = total_us + cf.elapsed_us
+                            print_line("[OK] ${pid}  ${cf.bpp}bpp  ${cf.profile}  ${cf.inkd_bytes.len()}B  ${cf.elapsed_us}us  black=${cf.black_pct}%")
+                        }
+                    }
+                }
+                print_line("TOTAL: ${all.len()} plugins rendered in ${total_us / 1000u64} ms (pure Blood, zero Chromium)")
+                return 0u8
+            }
+            if cmd == "status" {
+                let st = make_app_state("data", "http://127.0.0.1:8788")
+                print_line(build_status_json(st))
+                return 0u8
+            }
+            // Default: serve [port]
+            let port: u16 = if args.len() > 1u64 {
+                (try { std.num.parse_u64(args[1u64])? } catch { _ => 8788u64 }).to_u16()
+            } else {
+                8788u16
+            }
+            run_http_server(port, "data")
+        }
+    }
+}

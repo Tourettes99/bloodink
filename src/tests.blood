@@ -1,0 +1,138 @@
+namespace bloodink
+
+// ============================================================================
+// BloodInk Pure-Blood Test Suite
+// Covers: .inkd v1 protocol, IEEE CRC32, SHA-256, PNG encoder, adaptive
+// vision engine, all 17 plugins, Fair-Deck rotation, booking conflict engine,
+// 7-day battery estimator, ESP32-C3 firmware FSM + LiPo curve + RLE + serial
+// + portal escaping, and MCP bugfix-only sync guardrails!
+// ============================================================================
+
+test "protocol_crc32_and_inkd_roundtrip" {
+    let payload = Vec.filled<u8>(FRAME_1BIT_SIZE, 0xAAu8)
+    let (buf, crc) = build_inkd_buffer(payload.view_of(), 1u8, INKD_REFRESH_FAST, INKD_FLAG_FLIP180, 0x12345678u32)
+    assert buf.len() == INKD_HEADER_LEN + FRAME_1BIT_SIZE
+    let hdr_opt = verify_inkd_frame(buf.view_of())
+    assert hdr_opt is .Some(_)
+    if hdr_opt is .Some(h) {
+        assert h.bpp == 1u8
+        assert h.width == 800u16
+        assert h.height == 480u16
+        assert h.crc32 == crc
+        assert h.frame_id == 0x12345678u32
+    }
+    // Corrupt 1 byte -> must fail verification
+    buf[100u64] = 0x55u8
+    assert verify_inkd_frame(buf.view_of()) is .None
+}
+
+test "hw_4gray_wire_mapping" {
+    assert hw_4gray_map(0u8) == 0u8
+    assert hw_4gray_map(1u8) == 2u8
+    assert hw_4gray_map(2u8) == 1u8
+    assert hw_4gray_map(3u8) == 3u8
+}
+
+test "all_17_plugins_render_and_verify" {
+    provide { std.sys.Host } {
+        let all = all_plugin_manifests()
+        assert all.len() == 17u64
+        let c = make_canvas(244u8)
+        let sc = make_encoder_scratch()
+        for i in 0u64..all.len() {
+            let ctx = default_render_ctx(all[i].id)
+            let res = render_plugin_frame(ctx, INKD_REFRESH_AUTO, mut c, mut sc)
+            assert res is .Some(_)
+            if res is .Some((enc, _rep)) {
+                assert verify_inkd_frame(enc.inkd_bytes.view_of()) is .Some(_)
+                assert enc.hash_hex.len() == 64u64
+            }
+        }
+    }
+}
+
+test "fair_deck_rotation_covers_every_plugin" {
+    let r = make_rotation()
+    let ids = ["a", "b", "c", "d"]
+    let p1 = pick_next_plugin(mut r, ids, "fair-deck", true)
+    record_plugin_shown(mut r, ids, p1, 100u64)
+    let p2 = pick_next_plugin(mut r, ids, "fair-deck", true)
+    record_plugin_shown(mut r, ids, p2, 200u64)
+    let mid = rotation_summary(mut r, ids, "fair-deck")
+    assert mid.coverage_pct == 50u32
+    let p3 = pick_next_plugin(mut r, ids, "fair-deck", true)
+    record_plugin_shown(mut r, ids, p3, 300u64)
+    let p4 = pick_next_plugin(mut r, ids, "fair-deck", true)
+    record_plugin_shown(mut r, ids, p4, 400u64)
+    assert p1 != p2 && p2 != p3 && p3 != p4
+    let sum = rotation_summary(mut r, ids, "fair-deck")
+    assert sum.cycle == 2u32
+    assert sum.fairness_pct == 100u32
+}
+
+test "scheduler_overlap_and_overnight_windows" {
+    let r1 = ScheduleRule {
+        id: "r1", playlist_id: "work", label: "Work", rule_type: "custom",
+        use_time: true, use_weekdays: true, use_month_days: false, use_year_range: false,
+        start_min: 540u32, end_min: 720u32, weekday_mask: 0x3Eu8, month_day_mask: 0u32,
+        start_month: 1u32, start_day: 1u32, end_month: 12u32, end_day: 31u32,
+    }
+    let overlap = ScheduleRule {
+        id: "r2", playlist_id: "art", label: "Overlap", rule_type: "custom",
+        use_time: true, use_weekdays: true, use_month_days: false, use_year_range: false,
+        start_min: 660u32, end_min: 840u32, weekday_mask: 0x02u8, month_day_mask: 0u32,
+        start_month: 1u32, start_day: 1u32, end_month: 12u32, end_day: 31u32,
+    }
+    let existing = [r1]
+    assert check_conflict(overlap, existing, "").conflicts
+    assert matches_time_window(60u32, 1335u32, 570u32)
+}
+
+test "power_estimator_physics_model" {
+    let prof = PowerProfile { enabled: true, sleep_seconds: 3600u32, active_window_enabled: true, window_start_min: 420u32, window_end_min: 1320u32 }
+    let empty_r: [ScheduleRule] = []
+    let empty_p: [PowerProfile] = []
+    let rep = estimate_battery_7day(prof, 80u32, empty_r, empty_p)
+    assert rep.full_charge_days > 200.0
+    assert rep.savings_pct > 75.0
+    assert rep.remaining_days < rep.full_charge_days
+}
+
+test "firmware_lipo_curve_and_anti_burn_in" {
+    assert battery_mv_to_pct(3300i32) == 0u32
+    assert battery_mv_to_pct(4200i32) == 100u32
+    assert battery_mv_to_pct(3800i32) == 50u32
+    assert should_throttle_low_battery(3350i32)
+    assert !should_throttle_low_battery(3900i32)
+
+    let rtc = make_rtc_state()
+    // 2-bit MUST force FULL refresh
+    assert fw_choose_refresh_mode(rtc, INKD_REFRESH_FAST, 2u8, 4u8, false) == EFF_REFRESH_FULL
+    // 24h clean interval overrides everything
+    rtc.seconds_since_clean = FW_DEFAULT_CLEAN_INTERVAL_SEC
+    assert fw_choose_refresh_mode(rtc, INKD_REFRESH_FAST, 1u8, 4u8, false) == EFF_REFRESH_CLEAN
+
+    // PackBits RLE decode sanity: [0xFE, 0xAB] = repeat 0xAB 3 times
+    let rle: [u8; 2] = [0xFEu8, 0xABu8]
+    let dec = decode_packbits_rle(rle, 10u64)
+    assert dec.len() == 3u64
+    assert dec[0u64] == 0xABu8 && dec[2u64] == 0xABu8
+}
+
+test "firmware_portal_single_pass_template_escape" {
+    let keys = ["%SSID%", "%PASS%"]
+    let vals = [escape_html("%PASS%<script>"), "secret"]
+    let out = render_portal_template("ssid=%SSID%;pass=%PASS%", keys, vals)
+    assert out == "ssid=%PASS%&lt;script&gt;;pass=secret"
+}
+
+test "mcp_bugfix_only_guardrails" {
+    let (ok1, _r1) = classify_legacy_sync("bugfix", "fix null pointer crash in serial config", "firmware/src/serial_config.cpp")
+    assert ok1
+    let (ok2, _r2) = classify_legacy_sync("feature", "add new theme studio page", "server/public/themes.html")
+    assert !ok2
+    let (ok3, _r3) = classify_legacy_sync("bugfix", "improve and optimize rendering speed", "server/src/renderer/epaperEncoder.js")
+    assert !ok3
+    let (ok4, _r4) = classify_legacy_sync("bugfix", "fix crash in bloodink port", "src/main.blood")
+    assert !ok4
+}

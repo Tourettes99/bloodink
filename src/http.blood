@@ -129,6 +129,9 @@ pub fn handle_http_request(mut st: AppState, fd: std.os.Fd, raw: str) needs { st
         let sleep_s = if st.live_sync_mode { 20u32 } else { st.global_power.sleep_seconds }
         let fc_s = if force_clean { "true" } else { "false" }
         let un_s = if unchanged { "true" } else { "false" }
+        if ota_offer.len() > 0u64 {
+            add_health_event(mut st, "ota", "Offering OTA v${st.ota_version} to device ${dev_id}")
+        }
         http_json(fd, "200 OK", "{\"ok\":true,\"unchanged\":${un_s},\"forceClean\":${fc_s},\"refreshMode\":\"${st.pending_refresh_mode}\",\"maxFastRefreshes\":4,\"sleepSeconds\":${sleep_s},\"pluginId\":\"${st.active_plugin_id}\",\"frameUrl\":\"/api/device/frame/${st.active_plugin_id}/${hash}.inkd\",\"frameHash\":\"${hash}\",\"otaUrl\":\"${ota_offer}\"}")
         return
     }
@@ -326,6 +329,19 @@ pub fn handle_http_request(mut st: AppState, fd: std.os.Fd, raw: str) needs { st
 pub fn run_http_server(port: u16, data_dir: str) -> u8 needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let url = "http://127.0.0.1:${port}"
     let st = make_app_state(data_dir, url)
+    // Auto-load staged OTA firmware if present in data/ota-version.txt + data/ota-release.bin
+    let ota_ver_path = "${data_dir}/ota-version.txt"
+    let ota_bin_path = "${data_dir}/ota-release.bin"
+    let ota_ver_opt: Option<str> = try { .Some(std.sys.Fs.read_text(ota_ver_path)?) } catch { _ => .None }
+    let ota_bin_exists = try { std.sys.Fs.exists(ota_bin_path)? } catch { _ => false }
+    if ota_ver_opt is .Some(raw_ver) {
+        let clean_ver = raw_ver.trim()
+        if clean_ver.len() > 0u64 && ota_bin_exists {
+            st.ota_version = clean_ver
+            st.ota_bin_path = ota_bin_path
+            add_health_event(mut st, "ota", "Staged OTA firmware v${st.ota_version} ready at /api/device/ota")
+        }
+    }
     // Pre-render active plugin immediately so first preview/sync is instant!
     let _r = render_and_cache_plugin(mut st, st.active_plugin_id, INKD_REFRESH_AUTO)
 
@@ -335,7 +351,8 @@ pub fn run_http_server(port: u16, data_dir: str) -> u8 needs { std.os.Libc, std.
             return 1u8
         }
     }
-    let _w = try { std.sys.Stdio.write_out("BloodInk v${BLOODINK_VERSION} listening on ${url} (100% Pure Blood, zero Chromium/Node)\n")? } catch { _ => () }
+    let ota_msg = if st.ota_version.len() > 0u64 { " | OTA v${st.ota_version} STAGED" } else { "" }
+    let _w = try { std.sys.Stdio.write_out("BloodInk v${BLOODINK_VERSION} listening on 0.0.0.0:${port} (LAN: http://192.168.8.40:${port}${ota_msg})\n")? } catch { _ => () }
 
     let rx = Vec.filled<u8>(16384u64, 0u8)
     while true {

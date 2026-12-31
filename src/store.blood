@@ -107,6 +107,10 @@ pub struct AppState {
     frame_cache: Vec<CachedFrame>
     language: str // "en" | "da"
     theme: str    // "dark" | "light"
+    ui_theme: BTheme
+    boot_ts: u64
+    render_us_total: u64
+    saved_plugins: Vec<str>
     canvas: Canvas
     scratch: EncoderScratch
     next_id: u64
@@ -202,6 +206,10 @@ pub fn make_app_state(data_dir: str, server_url: str) -> AppState {
         frame_cache: Vec.new<CachedFrame>(),
         language: "en",
         theme: "dark",
+        ui_theme: default_user_theme(),
+        boot_ts: 0u64,
+        render_us_total: 0u64,
+        saved_plugins: Vec.new<str>(),
         canvas: make_canvas(244u8),
         scratch: make_encoder_scratch(),
         next_id: 3u64,
@@ -242,6 +250,7 @@ pub fn find_playlist_idx(st: AppState, playlist_id: str) -> Option<u64> {
 pub fn render_and_cache_plugin(mut st: AppState, plugin_id: str, refresh_hint: u8) -> bool needs { std.sys.Clock, std.sys.Fs } {
     let ctx = default_render_ctx(plugin_id)
     ctx.server_url = st.server_url.clone()
+    ctx.ep_theme = bui_ep_theme(st.ui_theme)
     ctx.year = st.live.year
     ctx.day_of_year = st.live.day_of_year
     ctx.hour = st.live.hour
@@ -298,6 +307,7 @@ pub fn render_and_cache_plugin(mut st: AppState, plugin_id: str, refresh_hint: u
                 .None => { st.frame_cache.push(cf) }
             }
             st.total_renders = st.total_renders + 1u64
+            st.render_us_total = st.render_us_total + rep.elapsed_us
             add_health_event(mut st, "render", "Rendered ${plugin_id} (${enc.bpp}bpp ${rep.profile} in ${rep.elapsed_us}us)")
             true
         }

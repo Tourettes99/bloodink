@@ -1,129 +1,370 @@
 namespace bloodink
 
 // ============================================================================
-// BloodInk 2.0 Luxury Embedded Web Studio & Full-Color Mobile Companion Apps
-// 100% Pure Blood — zero external HTML/CSS/JS files on disk!
-// Styled directly with the user's custom obsidian-plum + orchid theme
-// (#100b13 bg, #2b1f32 cards, #40304b borders, #ef7be7 orchid, #54dea0 emerald,
-// #f5b53d amber) with instant Light/Dark/Preset switching & localStorage sync.
+// BloodInk 2.0 Next-Gen Studio Pages — Built on BloodUI (bui.blood)
+// Zero external HTML/CSS/JS files. Zero reload lag. Full custom Theme Forge,
+// Split-Screen Raw/E-Ink Inspector, Real 5-Card Pack Rip Reveal, 24h Gantt
+// Bookings, SVG 7-Day Battery Curve, Custom PIN Pad, Pro Sketchpad & more!
 // ============================================================================
 
-pub fn studio_shell_html(active_route: str, title: str, body_html: str, st: AppState) -> str {
-    let is_light = st.theme == "light"
-    let bg = if is_light { "#f3f1ec" } else { "#100b13" }
-    let bg_glow = if is_light { "radial-gradient(circle at 20% 0%,#fff 0%,#f3f1ec 60%)" } else { "radial-gradient(circle at 50% -10%,#2b1636 0%,#100b13 55%)" }
-    let card = if is_light { "#ffffff" } else { "#221829" }
-    let card2 = if is_light { "#faf9f5" } else { "#2d2036" }
-    let ink = if is_light { "#151318" } else { "#eeedf2" }
-    let muted = if is_light { "#655f6e" } else { "#ada1b5" }
-    let border = if is_light { "#dbd6e0" } else { "#40304b" }
-    let topbar = if is_light { "#ffffff" } else { "#0e0911" }
-    let accent = if is_light { "#b520a8" } else { "#ef7be7" }
-    let accent_ink = if is_light { "#ffffff" } else { "#141016" }
-    let green = "#54dea0"
-    let amber = "#f5b53d"
+priv fn page_studio(st: AppState) -> str {
+    let all = all_plugin_manifests()
+    let empty_r: [ScheduleRule] = []
+    let empty_p: [PowerProfile] = []
+    let pwr = estimate_battery_7day(st.global_power, 80u32, empty_r, empty_p)
+    let cur_us: u64 = 0u64
+    let cur_bpp: u8 = 1u8
+    let cur_prof = "AUTO"
+    let cur_inkd: u64 = 0u64
+    if find_cached_frame_idx(st, st.active_plugin_id) is .Some(ci) {
+        cur_us = st.frame_cache[ci].elapsed_us
+        cur_bpp = st.frame_cache[ci].bpp
+        cur_prof = st.frame_cache[ci].profile.clone()
+        cur_inkd = st.frame_cache[ci].inkd_bytes.len()
+    }
+    let active_pl_items = Vec.new<str>()
+    if find_playlist_idx(st, st.active_playlist_id) is .Some(pi) {
+        for j in 0u64..st.playlists[pi].items.len() {
+            active_pl_items.push(st.playlists[pi].items[j].clone())
+        }
+    }
 
-    let css = ":root{--bg:${bg};--card:${card};--card2:${card2};--ink:${ink};--muted:${muted};--border:${border};--topbar:${topbar};--accent:${accent};--accent-ink:${accent_ink};--green:${green};--amber:${amber};--r:14px}*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}body{margin:0;min-height:100vh;background:${bg_glow};background-attachment:fixed;color:var(--ink);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.45}header.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 22px;background:var(--topbar);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:40;backdrop-filter:blur(10px)}.brand{display:flex;align-items:center;gap:10px;font-weight:900;font-size:17px;letter-spacing:-0.02em}.dot{width:11px;height:11px;border-radius:99px;background:var(--accent);box-shadow:0 0 14px var(--accent)}.badge{font-size:10.5px;font-weight:800;padding:3px 9px;border-radius:99px;border:1px solid var(--border);background:var(--card);color:var(--accent);letter-spacing:0.04em}.badge.live{color:var(--green);border-color:rgba(84,222,160,0.45)}.top-meta{display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--muted);flex-wrap:wrap}nav.bar{display:flex;gap:6px;flex-wrap:wrap;padding:9px 22px;border-bottom:1px solid var(--border);background:rgba(16,11,19,0.55)}.nav-a{color:var(--muted);text-decoration:none;font-size:12.5px;font-weight:700;padding:6px 11px;border-radius:10px;border:1px solid transparent;transition:all .15s}.nav-a:hover{color:var(--ink);background:var(--card)}.nav-a.on{color:var(--accent-ink);background:var(--accent);border-color:var(--accent)}main{max-width:1280px;margin:0 auto;padding:22px 20px 60px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:16px}.card{background:var(--card);border:1px solid var(--border);border-radius:var(--r);padding:18px;box-shadow:0 12px 32px rgba(0,0,0,0.28)}.bezel{background:linear-gradient(160deg,#2c2035,#17101d);border:2px solid #4c3959;border-radius:20px;padding:18px;box-shadow:0 18px 46px rgba(0,0,0,0.45)}.screen-wrap{background:#f4f3ee;border:2px solid #0d0a10;border-radius:10px;overflow:hidden;box-shadow:inset 0 0 0 1px rgba(0,0,0,0.15)}.frame{width:100%;aspect-ratio:800/480;display:block;image-rendering:auto;background:#f4f3ee}.btn{background:var(--accent);color:var(--accent-ink);border:1px solid var(--accent);padding:8px 14px;border-radius:10px;font-weight:800;font-size:12.5px;cursor:pointer;transition:transform .12s,opacity .12s;display:inline-flex;align-items:center;gap:6px;text-decoration:none}.btn:hover{opacity:.92;transform:translateY(-1px)}.btn:active{transform:scale(.97)}.btn.sec{background:var(--card2);color:var(--ink);border:1px solid var(--border)}.btn.warn{background:rgba(245,181,61,0.16);color:var(--amber);border:1px solid rgba(245,181,61,0.5)}.btn.sm{padding:5px 10px;font-size:11.5px;border-radius:8px}.pill{display:inline-block;padding:3px 9px;border-radius:99px;font-size:11px;font-weight:800;background:var(--card2);border:1px solid var(--border);color:var(--ink)}.pill.ok{color:var(--green);border-color:rgba(84,222,160,.45)}.pill.gold{color:var(--amber);border-color:rgba(245,181,61,.45)}.muted{color:var(--muted);font-size:13px}.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}.kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:10px}.kpi{background:var(--card2);border:1px solid var(--border);border-radius:12px;padding:12px}.kpi b{display:block;font-size:22px;letter-spacing:-0.02em;color:var(--ink)}.kpi span{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}table{width:100%;border-collapse:collapse}td,th{padding:10px 8px;border-bottom:1px solid var(--border);text-align:left;font-size:13px}th{color:var(--muted);text-transform:uppercase;font-size:11px;letter-spacing:.06em}input,select,textarea{background:var(--card2);color:var(--ink);border:1px solid var(--border);border-radius:10px;padding:9px 12px;font-family:inherit;font-size:13.5px}input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(239,123,231,0.18)}@media(max-width:920px){.studio-grid{grid-template-columns:1fr!important}}"
+    let b = std.bytes.Bytes.with_capacity(12288u64)
+    b.push_str("<div class=\"studio-grid\">")
+    // Left column: Hardware bezel + Compare Slider + Telemetry + Playlists + Power SVG
+    b.push_str("<div style=\"display:flex;flex-direction:column;gap:var(--gap)\">")
+    b.push_str("<div class=\"bezel\">")
+    b.push_str("<div class=\"card-title\" style=\"margin-bottom:10px\"><div><b style=\"font-size:16px\" id=\"stActiveName\">${b_esc(st.active_plugin_id)}</b> ${b_pill(if st.schedule_enabled { "SCHED ON" } else { "SCHED OFF" }, if st.schedule_enabled { "ok" } else { "" })} ${b_pill(st.rotation_mode, "accent")}</div><span class=\"mono muted\">800&times;480 &middot; ${st.global_power.sleep_seconds}s</span></div>")
+    b.push_str("<div class=\"screen-wrap\"><div class=\"cmp-wrap\" id=\"studioCmp\"><img id=\"imgEink\" src=\"/api/preview/current.png\" alt=\"E-Ink Quantized\"><img id=\"imgRaw\" class=\"cmp-top\" src=\"/api/plugins/${b_esc(st.active_plugin_id)}/raw.png\" alt=\"Raw Grayscale\"><span class=\"cmp-lbl l\">RAW SOURCE</span><span class=\"cmp-lbl r\">E-INK ${cur_bpp}-BIT</span><div class=\"cmp-line\"></div><div class=\"cmp-knob\">&harr;</div></div></div>")
+    b.push_str("<div style=\"display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center\">")
+    b.push_str("<button class=\"btn sec\" onclick=\"stepPl('prev')\">&larr; Prev</button>")
+    b.push_str("<button class=\"btn\" onclick=\"stepPl('next')\">Next &rarr;</button>")
+    b.push_str("<button class=\"btn sec\" onclick=\"rerenderCur()\">Re-Render</button>")
+    b.push_str("<button class=\"btn mint\" onclick=\"refreshLive()\">Refresh Live</button>")
+    b.push_str("<button class=\"btn warn\" onclick=\"cleanDisp()\">Deep Clean</button>")
+    b.push_str("<button class=\"btn sec\" onclick=\"resetCmp()\">50/50 Split</button>")
+    b.push_str("</div>")
+    b.push_str("<div class=\"kpi-grid\" style=\"margin-top:12px\">")
+    b.push_str(b_kpi("${cur_us}us", "Render Time", "kpiUs", "var(--accent2)"))
+    b.push_str(b_kpi("${cur_inkd / 1024u64} KB", ".inkd Payload", "kpiInkd", ""))
+    b.push_str(b_kpi("${cur_bpp}-bit", cur_prof, "kpiBpp", "var(--accent)"))
+    b.push_str(b_kpi("${st.live.temp_c}C", "Hammel Live", "kpiTemp", "var(--amber)"))
+    b.push_str("</div>")
+    b.push_str("<div class=\"muted\" style=\"margin-top:10px;font-size:12px\">Drag the purple slider across the screen to compare pure grayscale source vs Blood's adaptive JJN/CLAHE e-paper output &middot; Press <b>Ctrl+K</b> for Command Palette</div>")
+    b.push_str("</div>")
 
-    let nav_html = "<a href=\"/\" class=\"nav-a${if active_route == "/" { " on" } else { "" }}\">Studio</a><a href=\"/cards\" class=\"nav-a${if active_route == "/cards" { " on" } else { "" }}\">Cards</a><a href=\"/gallery\" class=\"nav-a${if active_route == "/gallery" { " on" } else { "" }}\">Gallery</a><a href=\"/done\" class=\"nav-a${if active_route == "/done" { " on" } else { "" }}\">Done</a><a href=\"/intake\" class=\"nav-a${if active_route == "/intake" { " on" } else { "" }}\">Intake</a><a href=\"/calendar\" class=\"nav-a${if active_route == "/calendar" { " on" } else { "" }}\">Bookings</a><a href=\"/timeline\" class=\"nav-a${if active_route == "/timeline" { " on" } else { "" }}\">Timeline</a><a href=\"/profiles\" class=\"nav-a${if active_route == "/profiles" { " on" } else { "" }}\">Profiles</a><a href=\"/themes\" class=\"nav-a${if active_route == "/themes" { " on" } else { "" }}\">Themes</a><a href=\"/sketch\" class=\"nav-a${if active_route == "/sketch" { " on" } else { "" }}\">Sketchpad</a><a href=\"/recharge\" class=\"nav-a${if active_route == "/recharge" { " on" } else { "" }}\">Recharge</a><a href=\"/health\" class=\"nav-a${if active_route == "/health" { " on" } else { "" }}\">Health</a><a href=\"/backup\" class=\"nav-a${if active_route == "/backup" { " on" } else { "" }}\">Backup</a><a href=\"/settings\" class=\"nav-a${if active_route == "/settings" { " on" } else { "" }}\">Settings</a>"
+    // Playlists & Inline Membership Manager
+    b.push_str("<div class=\"card\"><div class=\"card-title\"><h3>Playlists (${st.playlists.len()})</h3><form onsubmit=\"return addPl(event)\" style=\"display:flex;gap:6px\"><input id=\"plName\" placeholder=\"New playlist...\" style=\"padding:6px 10px;width:150px\"><button class=\"btn sm\">+ Create</button></form></div>")
+    b.push_str("<div style=\"display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px\">")
+    for pi in 0u64..st.playlists.len() {
+        let pl = st.playlists[pi]
+        let on = pl.id == st.active_playlist_id
+        b.push_str("<div style=\"display:inline-flex;align-items:center;gap:2px\"><button class=\"btn${if on { "" } else { " sec" }} sm\" data-pid=\"${b_esc(pl.id)}\" onclick=\"selPl(this.dataset.pid)\">${b_esc(pl.name)} <span class=\"mono\" style=\"opacity:.75\">(${pl.items.len()})</span></button>${if st.playlists.len() > 1u64 { "<button class=\"btn danger sm\" style=\"padding:5px 7px\" title=\"Delete playlist\" data-pid=\"${b_esc(pl.id)}\" onclick=\"delPl(this.dataset.pid)\">&times;</button>" } else { "" }}</div>")
+    }
+    b.push_str("</div>")
+    b.push_str("<details><summary style=\"cursor:pointer;font-size:12.5px;font-weight:800;color:var(--accent)\">Edit plugins inside active playlist (${active_pl_items.len()} selected)</summary><div class=\"chip-bar\" style=\"margin-top:10px\">")
+    for i in 0u64..all.len() {
+        let p = all[i]
+        let in_pl = false
+        for j in 0u64..active_pl_items.len() {
+            if active_pl_items[j] == p.id { in_pl = true; break }
+        }
+        b.push_str("<button class=\"chip${if in_pl { " on" } else { "" }}\" data-pl=\"${b_esc(st.active_playlist_id)}\" data-id=\"${b_esc(p.id)}\" onclick=\"togPlItem(this)\">${b_esc(p.name)}</button>")
+    }
+    b.push_str("</div></details></div>")
 
-    let theme_js = "<script>try{const t=JSON.parse(localStorage.getItem('bloodink_theme')||'null');if(t){const r=document.documentElement.style;for(const k in t)r.setProperty(k,t[k]);}}catch{}</script>"
+    // Live Physics 7-Day Battery Curve & Quick Controls
+    let d_full = pwr.full_charge_days.to_u32()
+    let d_rem = pwr.remaining_days.to_u32()
+    let pct_end = if d_full > 0u32 { std.num.max(8u32, 80u32 - (7u32 * 100u32 / d_full)) } else { 65u32 }
+    let y_end = 110u32 - (pct_end * 90u32 / 100u32)
+    b.push_str("<div class=\"card\"><div class=\"card-title\"><h3>7-Day Physics Battery Curve</h3><span class=\"pill gold\">OTA v${b_esc(st.ota_version)} READY</span></div>")
+    b.push_str("<svg viewBox=\"0 0 420 120\" style=\"width:100%;height:110px;display:block;margin-bottom:8px\"><defs><linearGradient id=\"bgG\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0%\" stop-color=\"var(--accent2)\" stop-opacity=\".38\"/><stop offset=\"100%\" stop-color=\"var(--accent2)\" stop-opacity=\".0\"/></linearGradient></defs><line x1=\"0\" y1=\"20\" x2=\"420\" y2=\"20\" stroke=\"var(--border)\" stroke-dasharray=\"3 4\"/><line x1=\"0\" y1=\"65\" x2=\"420\" y2=\"65\" stroke=\"var(--border)\" stroke-dasharray=\"3 4\"/><line x1=\"0\" y1=\"110\" x2=\"420\" y2=\"110\" stroke=\"var(--border)\"/><path d=\"M0 38 L420 ${y_end} L420 110 L0 110 Z\" fill=\"url(#bgG)\"/><line x1=\"0\" y1=\"38\" x2=\"420\" y2=\"${y_end}\" stroke=\"var(--accent2)\" stroke-width=\"3\" stroke-linecap=\"round\"/><circle cx=\"0\" cy=\"38\" r=\"4\" fill=\"var(--accent2)\"/><circle cx=\"420\" cy=\"${y_end}\" r=\"4\" fill=\"var(--accent)\"/><text x=\"8\" y=\"14\" fill=\"var(--muted)\" font-size=\"10\">100% (4.20V)</text><text x=\"346\" y=\"104\" fill=\"var(--muted)\" font-size=\"10\">Day 7: ~${pct_end}%</text></svg>")
+    b.push_str("<div class=\"kpi-grid\">")
+    b.push_str(b_kpi("${d_full}d", "Full Charge", "", "var(--accent2)"))
+    b.push_str(b_kpi("${d_rem}d", "Remaining", "", ""))
+    b.push_str(b_kpi("${pwr.wakes_per_day.to_u32()}", "Wakes / Day", "", ""))
+    b.push_str(b_kpi("${pwr.savings_pct.to_u32()}%", "Savings", "", "var(--accent)"))
+    b.push_str("</div></div>")
+    b.push_str("</div>")
 
-    "<!doctype html><html lang=\"${st.language}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>BloodInk 2.0 — ${title}</title><style>${css}</style>${theme_js}</head><body><header class=\"top\"><div class=\"brand\"><span class=\"dot\"></span>BloodInk <span style=\"color:var(--accent)\">2.0</span><span class=\"badge\">100% .BLOOD</span><span class=\"badge live\">11 MB RAM &middot; OTA v${st.ota_version}</span></div><div class=\"top-meta\"><span>Hammel <b>${st.live.temp_c}&deg;C</b> (${st.live.wind_ms} m/s)</span><span class=\"pill ok\">${if st.live.weather_live { "LIVE" } else { "CACHE" }}</span><span class=\"pill\">${st.active_plugin_id}</span></div></header><nav class=\"bar\">${nav_html}</nav><main>${body_html}</main></body></html>"
+    // Right column: 17 Pure-Blood Plugins Live Deck
+    b.push_str("<div class=\"card\"><div class=\"card-title\"><h3>17 Pure-Blood Plugins</h3><button class=\"btn sec sm\" onclick=\"BI.post('/api/rotation/reset',{}).then(()=>BI.toast('New Fair-Deck cycle started','ok'))\">New Cycle</button></div>")
+    b.push_str("<input id=\"plFlt\" placeholder=\"Filter plugins...\" style=\"width:100%;margin-bottom:10px\" oninput=\"fltPlugins(this.value)\">")
+    b.push_str("<div id=\"plList\" style=\"display:grid;gap:7px;max-height:760px;overflow:auto;padding-right:2px\">")
+    for i in 0u64..all.len() {
+        let p = all[i]
+        let on = p.id == st.active_plugin_id
+        let is_saved = false
+        for s_i in 0u64..st.saved_plugins.len() {
+            if st.saved_plugins[s_i] == p.id { is_saved = true; break }
+        }
+        b.push_str("<div class=\"pl-row\" data-n=\"${b_esc(p.name)} ${b_esc(p.id)}\" style=\"display:flex;justify-content:space-between;align-items:center;background:${if on { "color-mix(in srgb,var(--accent) 14%,var(--card2))" } else { "var(--card2)" }};border:1px solid ${if on { "var(--accent)" } else { "var(--border)" }};padding:9px 11px;border-radius:11px;gap:8px\"><div style=\"min-width:0\"><a href=\"/plugin/${b_esc(p.id)}\" style=\"color:var(--ink);text-decoration:none;font-weight:800;font-size:13px\">${b_esc(p.name)}</a><div class=\"muted\" style=\"font-size:11.5px\">${b_esc(p.nominal_mode)} &middot; ${b_esc(p.profile_hint)}</div></div><div style=\"display:flex;gap:4px;flex-shrink:0\"><a class=\"btn sec sm\" href=\"/plugin/${b_esc(p.id)}\" title=\"Open Plugin App\">App</a><button class=\"btn sec sm\" title=\"Bookmark\" data-id=\"${b_esc(p.id)}\" onclick=\"savePlug(this.dataset.id,this)\">${if is_saved { "★" } else { "☆" }}</button><button class=\"btn sec sm\" data-id=\"${b_esc(p.id)}\" onclick=\"peekPlug(this.dataset.id)\">1m</button><button class=\"btn${if on { "" } else { " sec" }} sm\" data-id=\"${b_esc(p.id)}\" onclick=\"showPlug(this.dataset.id)\">${if on { "Live" } else { "Show" }}</button></div></div>")
+    }
+    b.push_str("</div></div></div>")
+
+    b.push_str("""
+<script>
+let CUR_ID='${b_esc(st.active_plugin_id)}';
+function syncImgs(id){
+  CUR_ID=id;const ts=Date.now();
+  document.getElementById('imgEink').src='/api/plugins/'+id+'/preview.png?t='+ts;
+  document.getElementById('imgRaw').src='/api/plugins/'+id+'/raw.png?t='+ts;
+  document.getElementById('stActiveName').textContent=id;
+  BI.get('/api/plugins/'+id+'/meta').then(m=>{
+    if(!m.ok)return;
+    document.getElementById('kpiUs').textContent=m.elapsedUs+'us';
+    document.getElementById('kpiInkd').textContent=Math.round(m.inkdBytes/1024)+' KB';
+    document.getElementById('kpiBpp').textContent=m.bpp+'-bit';
+  });
+}
+function resetCmp(){
+  const el=document.getElementById('studioCmp');
+  el.querySelector('.cmp-top').style.clipPath='inset(0 50% 0 0)';
+  el.querySelector('.cmp-line').style.left='50%';
+  el.querySelector('.cmp-knob').style.left='50%';
+}
+async function stepPl(d){const j=await BI.post('/api/playlist/step?dir='+d,{});if(j.ok){syncImgs(j.activePluginId);BI.toast('Switched to '+j.activePluginId,'ok');}}
+async function rerenderCur(){const j=await BI.post('/api/plugins/'+CUR_ID+'/render',{});if(j.ok){syncImgs(CUR_ID);BI.toast('Rendered in '+j.elapsedUs+'us ('+j.bpp+'-bit '+j.profile+')','ok');}}
+async function refreshLive(){BI.toast('Fetching live Open-Meteo & Din Avis...','');const j=await BI.post('/api/live/refresh',{});if(j.ok){syncImgs(CUR_ID);if(j.live)document.getElementById('kpiTemp').textContent=j.live.tempC+'C';BI.toast('Live feeds updated!','ok');}}
+async function cleanDisp(){await BI.post('/api/device/clean',{});BI.toast('Anti-burn-in deep clean queued','warn');}
+async function showPlug(id){const j=await BI.post('/api/plugins/'+id+'/activate',{});if(j.ok){syncImgs(id);BI.toast('Now live: '+id,'ok');BI.pulse();}}
+async function peekPlug(id){const j=await BI.post('/api/plugins/'+id+'/peek',{});if(j.ok){syncImgs(id);BI.toast('1m quick peek: '+id,'ok');}}
+async function savePlug(id,el){const j=await BI.post('/api/saved/toggle',{id:id});if(j.ok){el.textContent=j.saved?'★':'☆';BI.toast(j.saved?'Saved '+id:'Removed '+id,'ok');}}
+async function selPl(id){const j=await BI.post('/api/playlists/'+id+'/select',{});if(j.ok){BI.toast('Playlist active','ok');location.reload();}}
+async function delPl(id){const j=await BI.del('/api/playlists/'+id);if(j.ok){BI.toast('Playlist deleted','warn');location.reload();}}
+async function addPl(e){e.preventDefault();const n=document.getElementById('plName').value.trim();if(!n)return false;const j=await BI.post('/api/playlists',{name:n,activate:true});if(j.ok)location.reload();return false;}
+async function togPlItem(el){const j=await BI.post('/api/playlists/'+el.dataset.pl+'/toggle-item',{pluginId:el.dataset.id});if(j.ok){el.classList.toggle('on',j.added);BI.toast((j.added?'Added ':'Removed ')+el.dataset.id,'ok');}}
+function fltPlugins(q){const s=q.toLowerCase();document.querySelectorAll('.pl-row').forEach(r=>r.style.display=r.dataset.n.toLowerCase().includes(s)?'flex':'none');}
+</script>
+""")
+    bui_shell("/", "Studio Command Center", b.to_str() ?? "", st)
 }
 
-priv fn render_cards_page(st: AppState) -> str {
+priv fn page_themes(st: AppState) -> str {
+    let presets = bui_theme_presets()
+    let t = st.ui_theme
+    let b = std.bytes.Bytes.with_capacity(14336u64)
+    b.push_str(b_page_head("BLOODUI LIVE FORGE", "Theme Studio", "Design BloodInk in real time — every preset, color token, radius, blur, glow, density, and font is persisted permanently in pure Blood (data/bloodink-theme.json).", "<button class=\"btn sec\" onclick=\"exportTheme()\">Export JSON</button><button class=\"btn warn\" onclick=\"resetTheme()\">Reset Default</button><button class=\"btn\" onclick=\"saveTheme()\">Save to Server</button>"))
+
+    // 8 Rich Live Mini-Studio Presets
+    b.push_str("<div class=\"card\" style=\"margin-bottom:var(--gap)\"><div class=\"card-title\"><h3>8 Curated Presets</h3><span class=\"pill accent\" id=\"curPresetLbl\">${b_esc(t.name)}</span></div><div style=\"display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px\">")
+    for i in 0u64..presets.len() {
+        let p = presets[i]
+        let on = p.preset_id == t.preset_id
+        b.push_str("<button type=\"button\" data-pid=\"${b_esc(p.preset_id)}\" onclick=\"pickPreset(this.dataset.pid)\" style=\"text-align:left;cursor:pointer;padding:12px;border-radius:${p.radius_px}px;background:${p.bg};color:${p.ink};border:2px solid ${if on { p.accent } else { p.border }};box-shadow:${if on { "0 0 22px color-mix(in srgb,${p.accent} 40%,transparent)" } else { "none" }};transition:transform .15s\"><div style=\"display:flex;justify-content:space-between;align-items:center;margin-bottom:8px\"><span style=\"display:inline-flex;align-items:center;gap:6px;font-weight:900;font-size:13px\"><span style=\"width:10px;height:10px;border-radius:99px;background:${p.accent};display:inline-block\"></span>${b_esc(p.name)}</span><span style=\"font-size:9.5px;padding:2px 6px;border-radius:99px;background:${p.card};border:1px solid ${p.border};color:${p.accent2}\">${p.font_mode}</span></div><div style=\"background:${p.card};border:1px solid ${p.border};border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:5px\"><div style=\"height:6px;width:72%;border-radius:99px;background:${p.accent}\"></div><div style=\"height:5px;width:50%;border-radius:99px;background:${p.muted};opacity:.6\"></div><div style=\"display:flex;gap:4px;margin-top:3px\"><span style=\"height:10px;width:28px;border-radius:99px;background:${p.accent2}\"></span><span style=\"height:10px;width:22px;border-radius:99px;background:${p.amber}\"></span><span style=\"height:10px;width:24px;border-radius:99px;background:${p.card2};border:1px solid ${p.border}\"></span></div></div></button>")
+    }
+    b.push_str("</div></div>")
+
+    // Split Custom Forge + Live Interactive Preview Mockup
+    b.push_str("<div class=\"studio-grid\">")
+    b.push_str("<div class=\"card\"><div class=\"card-title\"><h3>Custom Token Forge</h3><span class=\"muted\">Updates live at 60fps</span></div>")
+    b.push_str("<div style=\"display:grid;grid-template-columns:repeat(3,1fr);gap:10px\">")
+    b.push_str("<label class=\"muted\" style=\"font-size:11.5px;font-weight:800\">Background<input type=\"color\" id=\"c_bg\" value=\"${b_esc(t.bg)}\" oninput=\"liveUpd()\"></label>")
+    b.push_str("<label class=\"muted\" style=\"font-size:11.5px;font-weight:800\">Ambient Glow<input type=\"color\" id=\"c_bg2\" value=\"${b_esc(t.bg2)}\" oninput=\"liveUpd()\"></label>")
+    b.push_str("<label class=\"muted\" style=\"font-size:11.5px;font-weight:800\">Surface Card<input type=\"color\" id=\"c_card\" value=\"${b_esc(t.card)}\" oninput=\"liveUpd()\"></label>")
+    b.push_str("<label class=\"muted\" style=\"font-size:11.5px;font-weight:800\">Elevated Card<input type=\"color\" id=\"c_card2\" value=\"${b_esc(t.card2)}\" oninput=\"liveUpd()\"></label>")
+    b.push_str("<label class=\"muted\" style=\"font-size:11.5px;font-weight:800\">Primary Accent<input type=\"color\" id=\"c_accent\" value=\"${b_esc(t.accent)}\" oninput=\"liveUpd()\"></label>")
+    b.push_str("<label class=\"muted\" style=\"font-size:11.5px;font-weight:800\">Secondary Mint<input type=\"color\" id=\"c_accent2\" value=\"${b_esc(t.accent2)}\" oninput=\"liveUpd()\"></label>")
+    b.push_str("<label class=\"muted\" style=\"font-size:11.5px;font-weight:800\">Amber Highlight<input type=\"color\" id=\"c_amber\" value=\"${b_esc(t.amber)}\" oninput=\"liveUpd()\"></label>")
+    b.push_str("<label class=\"muted\" style=\"font-size:11.5px;font-weight:800\">Text Ink<input type=\"color\" id=\"c_ink\" value=\"${b_esc(t.ink)}\" oninput=\"liveUpd()\"></label>")
+    b.push_str("<label class=\"muted\" style=\"font-size:11.5px;font-weight:800\">Border Line<input type=\"color\" id=\"c_border\" value=\"${b_esc(t.border)}\" oninput=\"liveUpd()\"></label>")
+    b.push_str("</div>")
+
+    b.push_str("<div style=\"display:grid;gap:12px;margin-top:16px\">")
+    b.push_str("<label style=\"display:flex;justify-content:space-between;align-items:center;gap:12px\"><span style=\"font-weight:800;font-size:12.5px\">Corner Radius (<span id=\"v_rad\">${t.radius_px}</span>px)</span><input type=\"range\" id=\"r_rad\" min=\"4\" max=\"26\" value=\"${t.radius_px}\" style=\"width:58%\" oninput=\"liveUpd()\"></label>")
+    b.push_str("<label style=\"display:flex;justify-content:space-between;align-items:center;gap:12px\"><span style=\"font-weight:800;font-size:12.5px\">Glow Intensity (<span id=\"v_glow\">${t.glow_pct}</span>%)</span><input type=\"range\" id=\"r_glow\" min=\"0\" max=\"100\" value=\"${t.glow_pct}\" style=\"width:58%\" oninput=\"liveUpd()\"></label>")
+    b.push_str("<label style=\"display:flex;justify-content:space-between;align-items:center;gap:12px\"><span style=\"font-weight:800;font-size:12.5px\">Glass Blur (<span id=\"v_blur\">${t.blur_px}</span>px)</span><input type=\"range\" id=\"r_blur\" min=\"0\" max=\"24\" value=\"${t.blur_px}\" style=\"width:58%\" oninput=\"liveUpd()\"></label>")
+    b.push_str("<div style=\"display:flex;gap:10px;flex-wrap:wrap;align-items:center\"><span style=\"font-weight:800;font-size:12.5px\">Typography:</span><select id=\"s_font\" onchange=\"liveUpd()\"><option value=\"sans\">System Sans</option><option value=\"serif\">Editorial Serif</option><option value=\"mono\">Technical Mono</option></select><span style=\"font-weight:800;font-size:12.5px;margin-left:4px\">Density:</span><select id=\"s_dens\" onchange=\"liveUpd()\"><option value=\"compact\">Compact</option><option value=\"cozy\">Cozy</option><option value=\"airy\">Airy</option></select><span style=\"font-weight:800;font-size:12.5px;margin-left:4px\">E-Paper Polarity:</span><select id=\"s_epp\" onchange=\"saveTheme()\"><option value=\"light\">Light Paper</option><option value=\"dark\">Inverted Dark E-Ink</option><option value=\"auto\">Auto (Follow Theme)</option></select><label style=\"display:inline-flex;align-items:center;gap:6px;font-weight:800;font-size:12.5px\"><input type=\"checkbox\" id=\"ck_mesh\" ${if t.mesh_on { "checked" } else { "" }} onchange=\"liveUpd()\"> Mesh Glow</label></div>")
+    b.push_str("</div>")
+    b.push_str("<div style=\"display:flex;gap:8px;flex-wrap:wrap;margin-top:16px\"><button class=\"btn\" onclick=\"saveTheme()\">Save &amp; Re-Render E-Ink</button><button class=\"btn sec\" onclick=\"setLang('da')\">Dansk (DA)</button><button class=\"btn sec\" onclick=\"setLang('en')\">English (EN)</button></div>")
+    b.push_str("</div>")
+
+    // Live Preview Mockup
+    b.push_str("<div class=\"card\"><div class=\"card-title\"><h3>Live Surface &amp; E-Ink Preview</h3><span class=\"pill ok\" id=\"epPolLbl\">${b_esc(t.ep_polarity)}</span></div>")
+    b.push_str("<div class=\"bezel\" style=\"padding:14px\"><div class=\"screen-wrap\"><img id=\"thEpImg\" class=\"frame\" src=\"/api/preview/current.png\" alt=\"Live Preview\"></div></div>")
+    b.push_str("<div class=\"kpi-grid\" style=\"margin-top:12px\"><div class=\"kpi\"><b style=\"color:var(--accent)\">100%</b><span>Pure Blood</span></div><div class=\"kpi\"><b style=\"color:var(--accent2)\">12 MB</b><span>Server RAM</span></div><div class=\"kpi\"><b style=\"color:var(--amber)\">v2.0.0</b><span>OTA Ready</span></div></div>")
+    b.push_str("<div style=\"display:flex;gap:8px;flex-wrap:wrap;margin-top:12px\"><button class=\"btn sm\" onclick=\"BI.toast('Primary button looks crisp!','ok')\">Primary</button><button class=\"btn sec sm\">Secondary</button><button class=\"btn mint sm\">Mint Live</button><button class=\"btn warn sm\">Warning</button></div>")
+    b.push_str("</div></div>")
+
+    b.push_str("""
+<script>
+document.getElementById('s_font').value='${b_esc(t.font_mode)}';
+document.getElementById('s_dens').value='${b_esc(t.density)}';
+document.getElementById('s_epp').value='${b_esc(t.ep_polarity)}';
+function gatherTheme(){
+  return {
+    name:'Custom BloodTheme',
+    bg:document.getElementById('c_bg').value,
+    bg2:document.getElementById('c_bg2').value,
+    card:document.getElementById('c_card').value,
+    card2:document.getElementById('c_card2').value,
+    accent:document.getElementById('c_accent').value,
+    accent2:document.getElementById('c_accent2').value,
+    amber:document.getElementById('c_amber').value,
+    ink:document.getElementById('c_ink').value,
+    border:document.getElementById('c_border').value,
+    radiusPx:Number(document.getElementById('r_rad').value),
+    glowPct:Number(document.getElementById('r_glow').value),
+    blurPx:Number(document.getElementById('r_blur').value),
+    fontMode:document.getElementById('s_font').value,
+    density:document.getElementById('s_dens').value,
+    epPolarity:document.getElementById('s_epp').value,
+    meshOn:document.getElementById('ck_mesh').checked
+  };
+}
+function syncInputs(t){
+  document.getElementById('c_bg').value=t.bg;document.getElementById('c_bg2').value=t.bg2;
+  document.getElementById('c_card').value=t.card;document.getElementById('c_card2').value=t.card2;
+  document.getElementById('c_accent').value=t.accent;document.getElementById('c_accent2').value=t.accent2;
+  document.getElementById('c_amber').value=t.amber;document.getElementById('c_ink').value=t.ink;
+  document.getElementById('c_border').value=t.border;
+  document.getElementById('r_rad').value=t.radiusPx;document.getElementById('v_rad').textContent=t.radiusPx;
+  document.getElementById('r_glow').value=t.glowPct;document.getElementById('v_glow').textContent=t.glowPct;
+  document.getElementById('r_blur').value=t.blurPx;document.getElementById('v_blur').textContent=t.blurPx;
+  document.getElementById('s_font').value=t.fontMode;document.getElementById('s_dens').value=t.density;
+  if(t.epPolarity)document.getElementById('s_epp').value=t.epPolarity;
+  document.getElementById('ck_mesh').checked=!!t.meshOn;
+  document.getElementById('curPresetLbl').textContent=t.name||'Custom';
+  const ep=document.getElementById('epPolLbl');if(ep)ep.textContent=t.epPolarity||'light';
+  const img=document.getElementById('thEpImg');if(img)img.src='/api/preview/current.png?t='+Date.now();
+}
+window.onThemeLoaded=syncInputs;
+function liveUpd(){
+  const t=gatherTheme();
+  document.getElementById('v_rad').textContent=t.radiusPx;
+  document.getElementById('v_glow').textContent=t.glowPct;
+  document.getElementById('v_blur').textContent=t.blurPx;
+  BI.applyThemeVars(t);
+}
+async function pickPreset(id){await BI.applyPreset(id);}
+async function saveTheme(){
+  const t=gatherTheme();
+  const j=await BI.post('/api/theme',t);
+  if(j.ok){BI.applyThemeVars(j.theme);syncInputs(j.theme);BI.toast('Theme saved & E-Ink plugins re-rendered!','ok');}
+}
+async function resetTheme(){await BI.applyPreset('plum-orchid');}
+async function setLang(l){await BI.put('/api/settings',{language:l});BI.toast('Language: '+l.toUpperCase(),'ok');}
+function exportTheme(){
+  const blob=new Blob([JSON.stringify(gatherTheme(),null,2)],{type:'application/json'});
+  const a=document.createElement('a');a.download='bloodink-theme.json';a.href=URL.createObjectURL(blob);a.click();
+}
+</script>
+""")
+    bui_shell("/themes", "Theme Forge", b.to_str() ?? "", st)
+}
+
+priv fn page_cards(st: AppState) -> str {
     let html = """
 <style>
-.cards-hero{background:linear-gradient(145deg,#1f142a 0%,#120c18 100%);border:1px solid var(--border);border-radius:18px;padding:22px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:18px;margin-bottom:18px}
-.pack-foil{width:236px;height:148px;border-radius:16px;padding:3px;background:linear-gradient(135deg,#243b6b 0%,#54dea0 32%,#ef7be7 66%,#f5b53d 100%);box-shadow:0 16px 38px rgba(0,0,0,.55),0 0 28px rgba(239,123,231,.25);cursor:pointer;transition:transform .2s}
-.pack-foil:hover{transform:translateY(-3px) scale(1.025)}
-.pack-in{width:100%;height:100%;border-radius:13px;background:radial-gradient(circle at 28% 20%,rgba(239,123,231,.25),rgba(13,9,18,.94) 70%);display:flex;flex-direction:column;justify-content:center;align-items:center;position:relative;overflow:hidden;text-align:center;padding:12px}
-.pack-in::after{content:"";position:absolute;inset:-45%;background:linear-gradient(115deg,transparent 35%,rgba(255,255,255,.22) 50%,transparent 65%);animation:swp 3.2s infinite linear}
+.cards-hero{background:linear-gradient(145deg,color-mix(in srgb,var(--card) 92%,var(--bg2)),var(--bg));border:1px solid var(--border);border-radius:calc(var(--r) + 2px);padding:22px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:18px;margin-bottom:18px;box-shadow:var(--shadow)}
+.pack-foil{width:244px;height:152px;border-radius:16px;padding:3px;background:linear-gradient(135deg,#243b6b 0%,#54dea0 32%,#ef7be7 66%,#f5b53d 100%);box-shadow:0 18px 42px rgba(0,0,0,.55),0 0 32px color-mix(in srgb,var(--accent) 32%,transparent);cursor:pointer;transition:transform .2s}
+.pack-foil:hover{transform:translateY(-4px) scale(1.03)}
+.pack-in{width:100%;height:100%;border-radius:13px;background:radial-gradient(circle at 28% 20%,rgba(239,123,231,.28),rgba(13,9,18,.94) 70%);display:flex;flex-direction:column;justify-content:center;align-items:center;position:relative;overflow:hidden;text-align:center;padding:12px}
+.pack-in::after{content:"";position:absolute;inset:-45%;background:linear-gradient(115deg,transparent 35%,rgba(255,255,255,.26) 50%,transparent 65%);animation:swp 3s infinite linear}
 @keyframes swp{0%{transform:translateX(-60%)}100%{transform:translateX(60%)}}
-.chip-bar{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:16px}
-.chip{background:var(--card2);color:var(--muted);border:1px solid var(--border);padding:6px 12px;border-radius:99px;font-size:12px;font-weight:800;cursor:pointer}
-.chip.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
-.cgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(216px,1fr));gap:16px}
-.cshell{border-radius:16px;padding:4px;cursor:pointer;transition:transform .18s,box-shadow .18s;background:linear-gradient(145deg,#d8dde8,#9aa5bb);box-shadow:0 12px 26px rgba(0,0,0,.42)}
-.cshell:hover{transform:translateY(-5px) scale(1.015)}
-.cshell.tier-unusual{background:linear-gradient(135deg,#8ec5fc 0%,#e0c3fc 50%,#54dea0 100%);box-shadow:0 12px 28px rgba(84,222,160,.25)}
-.cshell.tier-phenomenon{background:linear-gradient(135deg,#38d9e8 0%,#9b5cff 40%,#ef7be7 72%,#f5c95c 100%);box-shadow:0 14px 32px rgba(155,92,255,.38)}
-.cshell.tier-record{background:linear-gradient(135deg,#ffe082,#f59e0b,#ff3d77,#00e5ff,#ffe57f);background-size:220% 220%;animation:holo 4s ease infinite;box-shadow:0 14px 36px rgba(245,201,92,.48)}
+.cgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px}
+.cshell{position:relative;border-radius:16px;padding:4px;cursor:pointer;transition:transform .16s ease,box-shadow .18s ease;background:linear-gradient(145deg,#d8dde8,#94a0b8);box-shadow:0 12px 26px rgba(0,0,0,.42);transform-style:preserve-3d}
+.cshell .cglare{position:absolute;inset:0;border-radius:16px;pointer-events:none;z-index:5}
+.cshell.tier-unusual{background:linear-gradient(135deg,#8ec5fc 0%,#e0c3fc 50%,#54dea0 100%);box-shadow:0 12px 28px rgba(84,222,160,.28)}
+.cshell.tier-phenomenon{background:linear-gradient(135deg,#38d9e8 0%,#9b5cff 40%,#ef7be7 72%,#f5c95c 100%);box-shadow:0 14px 34px rgba(155,92,255,.4)}
+.cshell.tier-record{background:linear-gradient(135deg,#ffe082,#f59e0b,#ff3d77,#00e5ff,#ffe57f);background-size:220% 220%;animation:holo 3.5s ease infinite;box-shadow:0 14px 38px rgba(245,201,92,.52)}
 @keyframes holo{0%{background-position:0% 50%}50%{background-position:100% 50%}100%{background-position:0% 50%}}
 .cbody{background:#14101c;color:#f5f2fa;border-radius:12px;overflow:hidden;display:flex;flex-direction:column;height:100%}
 .cshell.tier-normal .cbody{background:#f7f5f0;color:#15131a}
-.chead{display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-bottom:1px solid rgba(128,128,128,.22);gap:6px}
+.chead{display:flex;justify-content:space-between;align-items:center;padding:9px 10px;border-bottom:1px solid rgba(128,128,128,.22);gap:6px}
 .ccity{font-size:13px;font-weight:900;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ccountry{font-size:10.5px;opacity:.7;font-weight:700}
-.ctemp{font-size:18px;font-weight:900;letter-spacing:-0.03em;line-height:1}
-.cstars{font-size:10px;letter-spacing:1px;color:#f5c95c;text-align:right}
+.ccountry{font-size:10.5px;opacity:.74;font-weight:700}
+.ctemp{font-size:19px;font-weight:900;letter-spacing:-0.03em;line-height:1}
+.cstars{font-size:10.5px;letter-spacing:1px;color:#f5c95c;text-align:right}
+.cshell.tier-normal .cstars{color:#b45309}
 .cart{width:100%;height:142px;display:block}
 .cfoot{padding:8px 10px 10px;font-size:11.5px;display:flex;flex-direction:column;gap:4px}
 .crow{display:flex;justify-content:space-between;align-items:center;gap:6px}
-.ctag{font-size:10px;font-weight:900;padding:2px 7px;border-radius:99px;background:rgba(239,123,231,.18);color:#ef7be7;text-transform:uppercase}
-.cshell.tier-normal .ctag{background:#e4e2dc;color:#3a3833}
-.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.78);backdrop-filter:blur(6px);display:none;align-items:center;justify-content:center;padding:18px;z-index:80}
-.modal{background:var(--card);border:1px solid var(--border);border-radius:18px;max-width:440px;width:100%;padding:20px;box-shadow:0 24px 60px rgba(0,0,0,.6)}
+.ctag{font-size:10px;font-weight:900;padding:2px 7px;border-radius:99px;background:rgba(239,123,231,.2);color:#ef7be7;text-transform:uppercase}
+.cshell.tier-normal .ctag{background:#e2dfd7;color:#2c2a26}
+.reveal-row{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin:16px 0}
+.anom-bar{height:8px;border-radius:99px;background:linear-gradient(90deg,#38bdf8,#54dea0,#f5b53d,#fb4b7f);position:relative;margin-top:8px}
+.anom-pin{position:absolute;top:-4px;width:16px;height:16px;border-radius:99px;background:#fff;border:3px solid #100b13;transform:translateX(-50%);box-shadow:0 0 10px #fff}
 </style>
 <div class="cards-hero">
-  <div style="flex:1;min-width:240px">
+  <div style="flex:1;min-width:260px">
     <span class="pill gold" id="packBadge">PACK COLLECTION</span>
-    <h1 style="margin:8px 0 6px;font-size:26px;letter-spacing:-0.03em">Acrylic Weather Cards</h1>
-    <p class="muted" style="margin:0 0 12px">Full-color collectible weather deck backed by your real 30-year climate anomaly records &amp; procedural acrylic paint pours.</p>
+    <h1 style="margin:8px 0 6px;font-size:28px;letter-spacing:-0.03em">Acrylic Weather Cards</h1>
+    <p class="muted" style="margin:0 0 12px">Tilt any card for 3D holographic foil glare. Open a real 5-card pack drawn from 30 world cities with computed climate anomalies &amp; z-scores.</p>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <button class="btn" onclick="openPack()">Open 5-Card Pack</button>
+      <button class="btn" onclick="openPack()">Open Real 5-Card Pack</button>
       <button class="btn sec" onclick="pushEink()">Show on E-Ink</button>
-      <button class="btn sec" onclick="peekEink()">1m Quick Peek</button>
+      <button class="btn mint" onclick="peekEink()">1m Quick Peek</button>
     </div>
     <div class="kpi-grid" style="margin-top:14px">
       <div class="kpi"><b id="kTotal">-</b><span>Cards</span></div>
       <div class="kpi"><b id="kPacks">-</b><span>Packs</span></div>
       <div class="kpi"><b id="kRare" style="color:var(--accent)">-</b><span>Phenom/Rec</span></div>
-      <div class="kpi"><b id="kCont">-</b><span>Continents</span></div>
+      <div class="kpi"><b id="kCont" style="color:var(--accent2)">-</b><span>Continents</span></div>
     </div>
   </div>
-  <div class="pack-foil" onclick="openPack()">
+  <div class="pack-foil" data-tilt onclick="openPack()">
+    <div class="cglare" style="position:absolute;inset:0;border-radius:16px;pointer-events:none"></div>
     <div class="pack-in">
       <div class="mono" style="font-size:10px;color:#f5c95c;font-weight:900;letter-spacing:.16em">BLOODINK SERIES 2</div>
-      <div style="font-size:20px;font-weight:900;margin:4px 0">WEATHER PACK</div>
-      <div style="font-size:11.5px;color:#d6cce4">5 Unique World Cities &middot; Tap to Open</div>
+      <div style="font-size:21px;font-weight:900;margin:4px 0;color:#fff">WEATHER PACK</div>
+      <div style="font-size:11.5px;color:#dfd4ec">5 New World Cities &middot; Tap to Rip</div>
     </div>
   </div>
 </div>
 
 <div class="card" style="margin-bottom:16px">
-  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
-    <b>Rarity &amp; Continent Filters</b>
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px">
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <input id="cardQ" placeholder="Search city or country..." oninput="render()" style="width:200px">
+      <select id="cardSort" onchange="render()">
+        <option value="newest">Sort: Newest</option>
+        <option value="rarest">Sort: Rarest First</option>
+        <option value="hot">Sort: Hottest</option>
+        <option value="cold">Sort: Coldest</option>
+        <option value="anom">Sort: Biggest Anomaly</option>
+      </select>
+    </div>
     <span class="muted" id="filterStatus">Showing all cards</span>
   </div>
-  <div class="chip-bar" id="rarityChips">
+  <div class="chip-bar" id="rarityChips" style="margin-bottom:8px">
     <button class="chip on" onclick="setTier('all',this)">All</button>
     <button class="chip" onclick="setTier('normal',this)">Normal</button>
     <button class="chip" onclick="setTier('unusual',this)">Unusual</button>
     <button class="chip" onclick="setTier('phenomenon',this)">Phenomenon</button>
     <button class="chip" onclick="setTier('record',this)">Record</button>
   </div>
-  <div class="chip-bar" id="contChips" style="margin-bottom:0"></div>
+  <div class="chip-bar" id="contChips"></div>
 </div>
 
-<div class="cgrid" id="cardsGrid"><div class="card">Loading your real weather cards...</div></div>
+<div class="cgrid" id="cardsGrid"><div class="card">Loading your weather deck...</div></div>
 
 <details class="card" style="margin-top:20px">
   <summary style="cursor:pointer;font-weight:800">E-Paper 800&times;480 Render Preview</summary>
   <div style="margin-top:12px"><img id="epImg" class="frame" style="max-width:800px" src="/api/plugins/acrylic-weather-cards/preview.png"></div>
 </details>
 
-<div class="modal-bg" id="mBg" onclick="if(event.target===this)this.style.display='none'">
-  <div class="modal" id="mBody"></div>
+<div class="bi-modal-bg" id="mBg" onclick="if(event.target===this)closeModal()">
+  <div class="bi-modal" id="mBody" style="max-width:480px"></div>
+</div>
+
+<div class="bi-modal-bg" id="revBg" onclick="if(event.target===this)closeReveal()">
+  <div class="bi-modal" style="max-width:1180px;text-align:center">
+    <span class="pill gold" id="revBadge">NEW PACK OPENED!</span>
+    <h2 style="margin:8px 0 4px">5 New World Weather Cards</h2>
+    <p class="muted" style="margin:0">Saved atomically to <code>data/weather-cards.json</code></p>
+    <div class="reveal-row" id="revRow"></div>
+    <button class="btn" onclick="closeReveal()">Add to Collection</button>
+  </div>
 </div>
 
 <script>
 let ALL_CARDS=[],TIER='all',CONT='all';
 function hashStr(s){let h=2166136261>>>0;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)>>>0;}return h;}
 function paletteFor(card){
-  const t=card.rarity?.tier||'normal';
-  const temp=card.weather?.temp??10;
+  const t=(card.rarity&&card.rarity.tier)||'normal';
+  const temp=(card.weather&&card.weather.temp!=null)?card.weather.temp:10;
   if(t==='record')return ['#ff3d77','#f5c95c','#00e5ff','#1c1326'];
   if(t==='phenomenon')return ['#42e8e0','#9b5cff','#ef7be7','#141024'];
   if(temp>=26)return ['#ff7b54','#ffd56b','#d63447','#2b1420'];
@@ -131,61 +372,73 @@ function paletteFor(card){
   return ['#54dea0','#ef7be7','#5b8def','#1a1428'];
 }
 function paintPour(cv,card){
-  const ctx=cv.getContext('2d'),w=cv.width,h=cv.height,pal=paletteFor(card),sd=hashStr(card.id||card.city?.name||'x');
+  const ctx=cv.getContext('2d'),w=cv.width,h=cv.height,pal=paletteFor(card),sd=hashStr((card.id||'')+((card.city&&card.city.name)||'x'));
   const g=ctx.createLinearGradient(0,0,w,h);
   g.addColorStop(0,pal[3]);g.addColorStop(.5,pal[1]);g.addColorStop(1,pal[0]);
   ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
   for(let k=0;k<7;k++){
     ctx.beginPath();
-    const ph=((sd+k*997)%628)/100,cy=h*(0.15+0.7*(k/6));
+    const ph=((sd+k*997)%628)/100,cy=h*(0.14+0.72*(k/6));
     ctx.moveTo(-10,cy);
-    for(let x=0;x<=w+10;x+=12){
-      const y=cy+Math.sin(x*0.032+ph)*22+Math.cos(x*0.075-ph*1.4)*11;
-      ctx.lineTo(x,y);
-    }
+    for(let x=0;x<=w+10;x+=12){ctx.lineTo(x,cy+Math.sin(x*0.032+ph)*22+Math.cos(x*0.075-ph*1.4)*11);}
     ctx.lineTo(w+10,h+10);ctx.lineTo(-10,h+10);ctx.closePath();
-    ctx.globalAlpha=0.35+(k%3)*0.18;
-    ctx.fillStyle=pal[k%pal.length];
-    ctx.fill();
+    ctx.globalAlpha=0.35+(k%3)*0.18;ctx.fillStyle=pal[k%pal.length];ctx.fill();
   }
   ctx.globalAlpha=1;
 }
-function starsFor(r){const n=Math.max(1,Math.min(4,(r?.stars||r?.rank||1)));return '★'.repeat(n)+'☆'.repeat(Math.max(0,4-n));}
+function starsFor(r){const n=Math.max(1,Math.min(4,(r&&(r.stars||r.rank))||1));return '★'.repeat(n)+'☆'.repeat(Math.max(0,4-n));}
+function tierRank(c){const t=(c.rarity&&c.rarity.tier)||'normal';return t==='record'?4:t==='phenomenon'?3:t==='unusual'?2:1;}
 function setTier(t,el){TIER=t;document.querySelectorAll('#rarityChips .chip').forEach(b=>b.classList.remove('on'));el.classList.add('on');render();}
 function setCont(c,el){CONT=c;document.querySelectorAll('#contChips .chip').forEach(b=>b.classList.remove('on'));el.classList.add('on');render();}
-function closeModal(){document.getElementById('mBg').style.display='none';}
+function closeModal(){document.getElementById('mBg').classList.remove('open');}
+function closeReveal(){document.getElementById('revBg').classList.remove('open');}
+function buildCardHtml(c,idx){
+  const tier=((c.rarity&&c.rarity.tier)||'normal').toLowerCase();
+  const d=(c.weather&&c.weather.climatology)?c.weather.climatology.tempDelta:undefined;
+  const ds=d!==undefined?((d>=0?'+':'')+d+'°C vs norm'):'';
+  const city=(c.city&&c.city.name)||'?';
+  const country=(c.city&&c.city.country)||'';
+  const cont=(c.city&&c.city.continent)||'';
+  const temp=Math.round((c.weather&&c.weather.temp)||0);
+  const cond=(c.weather&&c.weather.conditionDa)||'';
+  return '<div class="cshell tier-'+tier+'" data-tilt onclick="showCard('+idx+')"><div class="cglare"></div><div class="cbody"><div class="chead"><div style="min-width:0"><div class="ccity">'+city+'</div><div class="ccountry">'+country+' &middot; '+cont+'</div></div><div><div class="ctemp">'+temp+'&deg;</div><div class="cstars">'+starsFor(c.rarity)+'</div></div></div><canvas class="cart" width="240" height="142" data-i="'+idx+'"></canvas><div class="cfoot"><div class="crow"><span class="ctag">'+tier+'</span><span style="font-size:10.5px;opacity:.8">'+ds+'</span></div><div class="crow" style="opacity:.82"><span>'+cond+'</span><span class="mono">#'+(c.serial||idx+1)+'</span></div></div></div></div>';
+}
 function showCard(idx){
   const c=ALL_CARDS[idx];if(!c)return;
-  const cl=c.weather&&c.weather.climatology?c.weather.climatology:{};
+  const cl=(c.weather&&c.weather.climatology)||{};
   const tier=((c.rarity&&c.rarity.tier)||'normal').toUpperCase();
   const temp=Math.round((c.weather&&c.weather.temp)||0);
   const feels=Math.round((c.weather&&c.weather.feelsLike)||0);
   const hum=(c.weather&&c.weather.humidity!=null)?c.weather.humidity:'-';
   const wind=(c.weather&&c.weather.windSpeed!=null)?c.weather.windSpeed:'-';
   const cond=(c.weather&&c.weather.conditionDa)||'';
-  const html='<div style="display:flex;justify-content:space-between;align-items:start;gap:10px"><div><span class="pill gold">'+tier+'</span><h2 style="margin:6px 0 2px">'+((c.city&&c.city.name)||'')+'</h2><div class="muted">'+((c.city&&c.city.country)||'')+' &middot; '+((c.city&&c.city.coordText)||'')+'</div></div><button class="btn sec sm" onclick="closeModal()">Close</button></div><div class="kpi-grid"><div class="kpi"><b>'+temp+'&deg;C</b><span>Temp</span></div><div class="kpi"><b>'+feels+'&deg;C</b><span>Feels</span></div><div class="kpi"><b>'+hum+'%</b><span>Humidity</span></div><div class="kpi"><b>'+wind+'</b><span>Wind km/h</span></div></div><div class="card" style="margin-top:12px;padding:12px"><div style="font-weight:800;margin-bottom:4px">'+cond+'</div><div class="muted">Normal mean ('+(cl.spanYears||'2001-2025')+'): <b>'+(cl.normalMean!=null?cl.normalMean:'-')+'&deg;C</b> &middot; Delta: <b>'+(cl.tempDelta!=null?cl.tempDelta:0)+'&deg;C</b> &middot; z-Score: <b>'+(cl.zScore!=null?cl.zScore:'-')+'</b></div><div class="muted" style="margin-top:4px">Pack #'+(c.packNumber||'-')+' &middot; Serial #'+(c.serial||'-')+' &middot; Opened '+(c.openedDate||'')+'</div></div>';
+  const z=cl.zScore!=null?Number(cl.zScore):0;
+  const zPct=Math.max(4,Math.min(96,50+z*11));
+  const html='<div style="display:flex;justify-content:space-between;align-items:start;gap:10px"><div><span class="pill gold">'+tier+'</span><h2 style="margin:6px 0 2px">'+((c.city&&c.city.name)||'')+'</h2><div class="muted">'+((c.city&&c.city.country)||'')+' &middot; '+((c.city&&c.city.coordText)||'')+'</div></div><button class="btn sec sm" onclick="closeModal()">Close</button></div><div class="kpi-grid"><div class="kpi"><b>'+temp+'&deg;C</b><span>Temp</span></div><div class="kpi"><b>'+feels+'&deg;C</b><span>Feels</span></div><div class="kpi"><b>'+hum+'%</b><span>Humidity</span></div><div class="kpi"><b>'+wind+'</b><span>Wind km/h</span></div></div><div class="card" style="margin-top:12px;padding:14px"><div style="font-weight:800;margin-bottom:4px">'+cond+'</div><div class="muted">Normal ('+(cl.spanYears||'2001-2025')+'): <b>'+(cl.normalMean!=null?cl.normalMean:'-')+'&deg;C</b> &middot; Delta: <b>'+(cl.tempDelta!=null?cl.tempDelta:0)+'&deg;C</b> &middot; z-Score: <b>'+z+'</b></div><div class="anom-bar"><div class="anom-pin" style="left:'+zPct+'%"></div></div><div style="display:flex;justify-content:space-between;font-size:10px;color:var(--muted);margin-top:6px"><span>Cold Anomaly</span><span>Normal</span><span>Extreme Heat</span></div><div class="muted" style="margin-top:8px">Pack #'+(c.packNumber||'-')+' &middot; Serial #'+(c.serial||'-')+' &middot; Opened '+(c.openedDate||'')+'</div></div>';
   document.getElementById('mBody').innerHTML=html;
-  document.getElementById('mBg').style.display='flex';
+  document.getElementById('mBg').classList.add('open');
 }
 function render(){
-  const list=ALL_CARDS.filter(c=>(TIER==='all'||((c.rarity&&c.rarity.tier)||'normal')===TIER)&&(CONT==='all'||((c.city&&c.city.continent)||'')===CONT));
+  const q=(document.getElementById('cardQ').value||'').toLowerCase().trim();
+  const sort=document.getElementById('cardSort').value;
+  let list=ALL_CARDS.filter(c=>{
+    const tier=(c.rarity&&c.rarity.tier)||'normal';
+    const cont=(c.city&&c.city.continent)||'';
+    const name=(((c.city&&c.city.name)||'')+' '+((c.city&&c.city.country)||'')).toLowerCase();
+    return (TIER==='all'||tier===TIER)&&(CONT==='all'||cont===CONT)&&(!q||name.includes(q));
+  });
+  if(sort==='rarest')list=list.slice().sort((a,b)=>tierRank(b)-tierRank(a));
+  else if(sort==='hot')list=list.slice().sort((a,b)=>((b.weather&&b.weather.temp)||0)-((a.weather&&a.weather.temp)||0));
+  else if(sort==='cold')list=list.slice().sort((a,b)=>((a.weather&&a.weather.temp)||0)-((b.weather&&b.weather.temp)||0));
+  else if(sort==='anom')list=list.slice().sort((a,b)=>Math.abs(((b.weather&&b.weather.climatology&&b.weather.climatology.zScore)||0))-Math.abs(((a.weather&&a.weather.climatology&&a.weather.climatology.zScore)||0)));
   document.getElementById('filterStatus').textContent='Showing '+list.length+' of '+ALL_CARDS.length+' cards';
   const g=document.getElementById('cardsGrid');
-  g.innerHTML=list.map(c=>{
-    const idx=ALL_CARDS.indexOf(c),tier=((c.rarity&&c.rarity.tier)||'normal').toLowerCase();
-    const d=(c.weather&&c.weather.climatology)?c.weather.climatology.tempDelta:undefined;
-    const ds=d!==undefined?((d>=0?'+':'')+d+'°C vs norm'):'';
-    const city=(c.city&&c.city.name)||'?';
-    const country=(c.city&&c.city.country)||'';
-    const cont=(c.city&&c.city.continent)||'';
-    const temp=Math.round((c.weather&&c.weather.temp)||0);
-    const cond=(c.weather&&c.weather.conditionDa)||'';
-    return '<div class="cshell tier-'+tier+'" onclick="showCard('+idx+')"><div class="cbody"><div class="chead"><div style="min-width:0"><div class="ccity">'+city+'</div><div class="ccountry">'+country+' &middot; '+cont+'</div></div><div><div class="ctemp">'+temp+'&deg;</div><div class="cstars">'+starsFor(c.rarity)+'</div></div></div><canvas class="cart" width="240" height="142" data-i="'+idx+'"></canvas><div class="cfoot"><div class="crow"><span class="ctag">'+tier+'</span><span style="font-size:10.5px;opacity:.78">'+ds+'</span></div><div class="crow" style="opacity:.82"><span>'+cond+'</span><span class="mono">#'+(c.serial||idx+1)+'</span></div></div></div></div>';
-  }).join('')||'<div class="card">No cards match this filter.</div>';
+  g.innerHTML=list.map(c=>buildCardHtml(c,ALL_CARDS.indexOf(c))).join('')||'<div class="card">No cards match this filter.</div>';
   g.querySelectorAll('canvas.cart').forEach(cv=>paintPour(cv,ALL_CARDS[Number(cv.dataset.i)]));
+  BI.initTilt(g);
 }
 async function loadCards(){
-  const d=await (await fetch('/api/cards')).json();
+  const d=await BI.get('/api/cards');
   ALL_CARDS=Array.isArray(d.cards)?d.cards:[];
   const rare=ALL_CARDS.filter(c=>c.rarity&&['phenomenon','record'].includes(c.rarity.tier)).length;
   const conts=[...new Set(ALL_CARDS.map(c=>c.city&&c.city.continent).filter(Boolean))];
@@ -197,144 +450,380 @@ async function loadCards(){
   document.getElementById('contChips').innerHTML='<button class="chip on" data-c="all" onclick="setCont(this.dataset.c,this)">All Regions</button>'+conts.map(c=>'<button class="chip" data-c="'+c+'" onclick="setCont(this.dataset.c,this)">'+c+'</button>').join('');
   render();
 }
-async function openPack(){await fetch('/api/cards/open-pack',{method:'POST'});document.getElementById('epImg').src='/api/plugins/acrylic-weather-cards/preview.png?t='+Date.now();loadCards();}
-async function pushEink(){await fetch('/api/plugins/acrylic-weather-cards/activate',{method:'POST'});}
-async function peekEink(){await fetch('/api/plugins/acrylic-weather-cards/peek',{method:'POST'});}
+async function openPack(){
+  BI.toast('Drawing 5 new world cities...','');
+  const res=await BI.post('/api/cards/open-pack',{});
+  if(!res.ok)return;
+  await loadCards();
+  document.getElementById('epImg').src='/api/plugins/acrylic-weather-cards/preview.png?t='+Date.now();
+  const nc=Array.isArray(res.newCards)?res.newCards:[];
+  document.getElementById('revBadge').textContent='PACK #'+res.packNumber+' UNLOCKED';
+  const row=document.getElementById('revRow');
+  row.innerHTML=nc.map((c,i)=>'<div style="width:205px">'+buildCardHtml(c,i)+'</div>').join('');
+  row.querySelectorAll('canvas.cart').forEach(cv=>paintPour(cv,ALL_CARDS[Number(cv.dataset.i)]));
+  BI.initTilt(row);
+  document.getElementById('revBg').classList.add('open');
+  BI.toast('Opened Pack #'+res.packNumber+'!','ok');
+}
+async function pushEink(){await BI.post('/api/plugins/acrylic-weather-cards/activate',{});BI.toast('Acrylic Weather Cards sent to E-Ink!','ok');}
+async function peekEink(){await BI.post('/api/plugins/acrylic-weather-cards/peek',{});BI.toast('1m quick peek active!','ok');}
 loadCards();
 </script>
 """
-    studio_shell_html("/cards", "Acrylic Weather Cards", html, st)
+    bui_shell("/cards", "Acrylic Weather Cards", html, st)
+}
+
+priv fn page_gallery(st: AppState) -> str {
+    let all = all_plugin_manifests()
+    let b = std.bytes.Bytes.with_capacity(8192u64)
+    b.push_str(b_page_head("17 PURE .BLOOD PLUGINS", "Plugin Gallery & Inspector", "Click any frame to open the full-screen Raw vs E-Ink split-screen inspector with real render timing, CRC32 hash, and .inkd payload stats.", "<input id=\"gq\" placeholder=\"Search plugins...\" oninput=\"flt()\"><button class=\"btn sec sm\" onclick=\"mode='all';flt()\">All</button><button class=\"btn sec sm\" onclick=\"mode='1bit';flt()\">1-bit</button><button class=\"btn sec sm\" onclick=\"mode='2bit';flt()\">2-bit</button>"))
+    b.push_str("<div class=\"grid\" id=\"gg\">")
+    for i in 0u64..all.len() {
+        let p = all[i]
+        b.push_str("<div class=\"card hover gitem\" data-m=\"${b_esc(p.nominal_mode)}\" data-n=\"${b_esc(p.name)} ${b_esc(p.id)}\"><div class=\"screen-wrap\" style=\"cursor:zoom-in\" data-id=\"${b_esc(p.id)}\" data-name=\"${b_esc(p.name)}\" onclick=\"inspectPlug(this.dataset.id,this.dataset.name)\"><img class=\"frame\" loading=\"lazy\" src=\"/api/plugins/${b_esc(p.id)}/preview.png\"></div><div style=\"margin-top:10px;display:flex;justify-content:space-between;align-items:center\"><b>${b_esc(p.name)}</b>${b_pill(p.nominal_mode, "accent")}</div><p class=\"muted\" style=\"margin:5px 0 10px\">${b_esc(p.description)}</p><div style=\"display:flex;gap:6px;flex-wrap:wrap\"><button class=\"btn sm\" data-id=\"${b_esc(p.id)}\" onclick=\"BI.post('/api/plugins/'+this.dataset.id+'/activate',{}).then(()=>BI.toast('Live on E-Ink!','ok'))\">Show</button><a class=\"btn sec sm\" href=\"/plugin/${b_esc(p.id)}\">Open App</a><button class=\"btn sec sm\" data-id=\"${b_esc(p.id)}\" data-name=\"${b_esc(p.name)}\" onclick=\"inspectPlug(this.dataset.id,this.dataset.name)\">Inspect</button><button class=\"btn mint sm\" data-id=\"${b_esc(p.id)}\" onclick=\"BI.post('/api/plugins/'+this.dataset.id+'/peek',{}).then(()=>BI.toast('1m Peek started!','ok'))\">1m</button></div></div>")
+    }
+    b.push_str("</div>")
+    b.push_str("<div class=\"bi-modal-bg\" id=\"insBg\" onclick=\"if(event.target===this)this.classList.remove('open')\"><div class=\"bi-modal\" style=\"max-width:860px\"><div class=\"card-title\"><h2 id=\"insTitle\">Inspector</h2><button class=\"btn sec sm\" onclick=\"document.getElementById('insBg').classList.remove('open')\">Close</button></div><div class=\"screen-wrap\"><div class=\"cmp-wrap\" id=\"insCmp\"><img id=\"insEink\"><img id=\"insRaw\" class=\"cmp-top\"><span class=\"cmp-lbl l\">RAW SOURCE</span><span class=\"cmp-lbl r\">E-INK OUTPUT</span><div class=\"cmp-line\"></div><div class=\"cmp-knob\">&harr;</div></div></div><div class=\"kpi-grid\" id=\"insKpi\" style=\"margin-top:12px\"></div><div style=\"display:flex;gap:8px;flex-wrap:wrap;margin-top:12px\"><button class=\"btn\" id=\"insShow\">Show on E-Ink</button><button class=\"btn sec\" id=\"insRerend\">Re-Render Now</button><button class=\"btn mint\" id=\"insPeek\">1m Peek</button></div></div></div>")
+    b.push_str("""
+<script>
+let mode='all';
+function flt(){const q=document.getElementById('gq').value.toLowerCase();document.querySelectorAll('.gitem').forEach(el=>{const ok=(mode==='all'||el.dataset.m===mode)&&el.dataset.n.toLowerCase().includes(q);el.style.display=ok?'':'none';});}
+async function inspectPlug(id,name){
+  const ts=Date.now();
+  document.getElementById('insTitle').textContent=name+' ('+id+')';
+  document.getElementById('insEink').src='/api/plugins/'+id+'/preview.png?t='+ts;
+  document.getElementById('insRaw').src='/api/plugins/'+id+'/raw.png?t='+ts;
+  document.getElementById('insShow').onclick=()=>BI.post('/api/plugins/'+id+'/activate',{}).then(()=>BI.toast('Live: '+name,'ok'));
+  document.getElementById('insPeek').onclick=()=>BI.post('/api/plugins/'+id+'/peek',{}).then(()=>BI.toast('1m Peek: '+name,'ok'));
+  document.getElementById('insRerend').onclick=async()=>{const j=await BI.post('/api/plugins/'+id+'/render',{});if(j.ok){inspectPlug(id,name);BI.toast('Re-rendered in '+j.elapsedUs+'us','ok');}};
+  const m=await BI.get('/api/plugins/'+id+'/meta');
+  if(m.ok){
+    document.getElementById('insKpi').innerHTML='<div class="kpi"><b>'+m.elapsedUs+'us</b><span>Render Time</span></div><div class="kpi"><b>'+m.bpp+'-bit</b><span>'+m.profile+'</span></div><div class="kpi"><b>'+Math.round(m.inkdBytes/1024)+' KB</b><span>.inkd Size</span></div><div class="kpi"><b>'+m.blackPct.toFixed(1)+'%</b><span>Black Ink</span></div><div class="kpi"><b class="mono" style="font-size:14px">'+m.hash.slice(0,10)+'</b><span>Hash</span></div>';
+  }
+  document.getElementById('insBg').classList.add('open');
+  setTimeout(()=>BI.initCompare(document.getElementById('insCmp')),30);
+}
+</script>
+""")
+    bui_shell("/gallery", "Plugin Gallery", b.to_str() ?? "", st)
+}
+
+priv fn page_done(st: AppState) -> str {
+    let b = std.bytes.Bytes.with_capacity(6144u64)
+    b.push_str(b_page_head("INSTANT ZERO-RELOAD LOG", "Opgaver Naaet", "Log completed wins straight to data/done-log.json and watch your e-paper preview update live.", "<span class=\"pill ok\" id=\"doneCount\">${st.done_items.len()} naaet</span>"))
+    b.push_str("<div class=\"studio-grid\"><div><form class=\"card\" onsubmit=\"return addDone(event)\" style=\"display:flex;flex-direction:column;gap:10px;margin-bottom:var(--gap)\"><textarea id=\"dt\" rows=\"2\" placeholder=\"Hvad har du naaet lige nu?\" required></textarea><input id=\"dr\" placeholder=\"Mangler der stadig noget? (valgfrit)\"><div class=\"chip-bar\" id=\"tbar\"><button type=\"button\" class=\"chip on\" data-t=\"OPGAVE\" onclick=\"setTag(this)\">OPGAVE</button><button type=\"button\" class=\"chip\" data-t=\"ARBEJDE\" onclick=\"setTag(this)\">ARBEJDE</button><button type=\"button\" class=\"chip\" data-t=\"HJEM\" onclick=\"setTag(this)\">HJEM</button><button type=\"button\" class=\"chip\" data-t=\"SUNDHED\" onclick=\"setTag(this)\">SUNDHED</button><button type=\"button\" class=\"chip\" data-t=\"PROJEKT\" onclick=\"setTag(this)\">PROJEKT</button></div><button class=\"btn\" type=\"submit\">Tilfoej gennemfoert opgave</button></form>")
+    b.push_str("<div class=\"card\" id=\"doneList\" style=\"display:flex;flex-direction:column;gap:8px\"><div class=\"card-title\"><h3>Logget</h3></div>")
+    for i in 0u64..st.done_items.len() {
+        let it = st.done_items[i]
+        b.push_str("<div class=\"done-row\" style=\"display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--card2);border:1px solid var(--border);border-radius:11px;padding:10px 12px\"><div><b>${b_esc(it.title)}</b><div class=\"muted\" style=\"margin-top:2px\">${b_pill(it.category, "accent")} ${b_esc(it.note)}</div></div><button class=\"btn danger sm\" data-id=\"${it.id}\" onclick=\"delDone(this)\">&times;</button></div>")
+    }
+    b.push_str("</div></div><div class=\"card\"><div class=\"card-title\"><h3>Live E-Ink Preview</h3><button class=\"btn sec sm\" onclick=\"BI.post('/api/plugins/daily-done-log/activate',{}).then(()=>BI.toast('Sent to E-Ink!','ok'))\">Show</button></div><div class=\"screen-wrap\"><img id=\"donePrev\" class=\"frame\" src=\"/api/plugins/daily-done-log/preview.png\"></div></div></div>")
+    b.push_str("""
+<script>
+let TAG='OPGAVE';
+function setTag(el){TAG=el.dataset.t;document.querySelectorAll('#tbar .chip').forEach(b=>b.classList.toggle('on',b===el));}
+async function addDone(e){e.preventDefault();const t=document.getElementById('dt').value.trim();if(!t)return false;const r=document.getElementById('dr').value.trim();const j=await BI.post('/api/done',{title:t,category:TAG,remaining:r});if(j.ok){BI.toast('Added! E-Ink updating...','ok');location.reload();}return false;}
+async function delDone(el){const j=await BI.del('/api/done/'+el.dataset.id);if(j.ok){el.closest('.done-row').remove();document.getElementById('doneCount').textContent=j.count+' naaet';document.getElementById('donePrev').src='/api/plugins/daily-done-log/preview.png?t='+Date.now();BI.toast('Removed','warn');}}
+</script>
+""")
+    bui_shell("/done", "Opgaver Naaet", b.to_str() ?? "", st)
+}
+
+priv fn page_intake(st: AppState) -> str {
+    let total: u32 = 0u32
+    for i in 0u64..st.intake_boxes.len() { total = total + st.intake_boxes[i].count }
+    let b = std.bytes.Bytes.with_capacity(6144u64)
+    b.push_str(b_page_head("INSTANT ZERO-RELOAD COUNTERS", "Dagsrytme i dag", "Every tap persists atomically to data/intake-log.json and immediately updates the e-paper frame — zero page reload!", "<span class=\"pill ok\" id=\"inTot\">${total} i alt</span>"))
+    b.push_str("<div class=\"studio-grid\"><div style=\"display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px\">")
+    for i in 0u64..st.intake_boxes.len() {
+        let bx = st.intake_boxes[i]
+        b.push_str("<div class=\"card\" style=\"text-align:center;display:flex;flex-direction:column;gap:8px\"><div style=\"font-size:12px;font-weight:900;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)\">${b_esc(bx.label)}</div><div class=\"mono\" id=\"cnt_${b_esc(bx.id)}\" style=\"font-size:48px;font-weight:900;line-height:1;color:var(--accent)\">${bx.count}</div><div style=\"display:grid;grid-template-columns:1fr 2fr;gap:8px\"><button class=\"btn sec\" data-id=\"${b_esc(bx.id)}\" onclick=\"bump(this.dataset.id,-1)\">&minus;</button><button class=\"btn\" data-id=\"${b_esc(bx.id)}\" onclick=\"bump(this.dataset.id,1)\">+1</button></div></div>")
+    }
+    b.push_str("</div><div class=\"card\"><div class=\"card-title\"><h3>Live E-Ink Preview</h3><button class=\"btn sec sm\" onclick=\"BI.post('/api/plugins/daily-intake-log/activate',{}).then(()=>BI.toast('Sent to E-Ink!','ok'))\">Show</button></div><div class=\"screen-wrap\"><img id=\"inPrev\" class=\"frame\" src=\"/api/plugins/daily-intake-log/preview.png\"></div></div></div>")
+    b.push_str("""
+<script>
+let TOT=${total};
+async function bump(id,d){
+  const el=document.getElementById('cnt_'+id);const cur=Number(el.textContent)||0;const nxt=Math.max(0,cur+d);
+  el.textContent=nxt;TOT=Math.max(0,TOT+(nxt-cur));document.getElementById('inTot').textContent=TOT+' i alt';
+  await BI.post('/api/intake/bump',{id:id,delta:d});
+  document.getElementById('inPrev').src='/api/plugins/daily-intake-log/preview.png?t='+Date.now();
+  BI.toast(id+': '+nxt,'ok');
+}
+</script>
+""")
+    bui_shell("/intake", "Dagsrytme", b.to_str() ?? "", st)
+}
+
+priv fn page_calendar(st: AppState) -> str {
+    let now_min = st.live.hour * 60u32 + st.live.minute
+    let now_pct = now_min * 100u32 / 1440u32
+    let b = std.bytes.Bytes.with_capacity(8192u64)
+    b.push_str(b_page_head("CONFLICT-FREE SCHEDULER", "Bookings & 24h Timeline", "Real visual Gantt chart of your migrated bookings with live Copenhagen time marker, create/delete support, and automatic fallback.", "<button class=\"btn\" onclick=\"BI.post('/api/schedules/settings',{}).then(()=>location.reload())\">${if st.schedule_enabled { "Scheduler: ON" } else { "Scheduler: OFF" }}</button>"))
+
+    // 24-Hour Visual Gantt Chart
+    b.push_str("<div class=\"card\" style=\"margin-bottom:var(--gap)\"><div class=\"card-title\"><h3>24-Hour Coverage Map</h3><span class=\"pill accent\">NOW ${format_hhmm(now_min)}</span></div>")
+    b.push_str("<div style=\"position:relative;padding:8px 0 18px\">")
+    let colors = ["#ef7be7", "#54dea0", "#f5b53d", "#38d9e8", "#a78bfa", "#fb7185"]
+    for i in 0u64..st.schedules.len() {
+        let s = st.schedules[i]
+        let col = colors[i % colors.len()]
+        let lp = s.start_min * 100u32 / 1440u32
+        let wp = if s.end_min >= s.start_min { std.num.max(2u32, (s.end_min - s.start_min) * 100u32 / 1440u32) } else { std.num.max(2u32, (1440u32 - s.start_min) * 100u32 / 1440u32) }
+        b.push_str("<div style=\"display:grid;grid-template-columns:150px 1fr;gap:10px;align-items:center;margin:7px 0\"><span style=\"font-size:12px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis\">${b_esc(s.label)}</span><div style=\"position:relative;height:20px;background:var(--card2);border-radius:99px;overflow:hidden;border:1px solid var(--border)\"><div style=\"position:absolute;left:${lp}%;width:${wp}%;top:0;bottom:0;background:${col};opacity:.85;border-radius:99px\"></div></div></div>")
+    }
+    b.push_str("<div style=\"position:absolute;top:0;bottom:14px;left:calc(160px + (100% - 160px) * ${now_pct} / 100);width:2px;background:#fff;box-shadow:0 0 10px var(--accent);pointer-events:none\"></div>")
+    b.push_str("<div style=\"display:flex;justify-content:space-between;margin-left:160px;font-size:10.5px;color:var(--muted)\"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div></div></div>")
+
+    // Add Booking Form + Table
+    b.push_str("<div class=\"studio-grid\"><div class=\"card\"><h3>Active Bookings (${st.schedules.len()})</h3><table><tr><th>Booking</th><th>Playlist</th><th>Window</th><th></th></tr>")
+    for i in 0u64..st.schedules.len() {
+        let s = st.schedules[i]
+        b.push_str("<tr><td><b>${b_esc(s.label)}</b></td><td>${b_pill(s.playlist_id, "accent")}</td><td class=\"mono\">${format_hhmm(s.start_min)}&ndash;${format_hhmm(s.end_min)}</td><td style=\"text-align:right\"><button class=\"btn danger sm\" data-id=\"${b_esc(s.id)}\" onclick=\"delSch(this.dataset.id)\">&times;</button></td></tr>")
+    }
+    b.push_str("</table></div>")
+    b.push_str("<form class=\"card\" onsubmit=\"return addSch(event)\" style=\"display:flex;flex-direction:column;gap:10px\"><h3 style=\"margin:0\">Create Booking</h3><input id=\"slbl\" placeholder=\"e.g. Evening Art Mode\" required><select id=\"spl\">")
+    for pi in 0u64..st.playlists.len() {
+        let pl = st.playlists[pi]
+        b.push_str("<option value=\"${b_esc(pl.id)}\">${b_esc(pl.name)}</option>")
+    }
+    b.push_str("</select><div class=\"grid-2\"><label class=\"muted\" style=\"font-size:11.5px\">Start<input id=\"sst\" type=\"time\" value=\"08:00\" style=\"width:100%\"></label><label class=\"muted\" style=\"font-size:11.5px\">End<input id=\"sen\" type=\"time\" value=\"18:00\" style=\"width:100%\"></label></div><label style=\"display:flex;align-items:center;gap:8px;font-size:13px\"><input type=\"checkbox\" id=\"swd\"> Weekdays Only</label><button class=\"btn\" type=\"submit\">Add Booking</button></form></div>")
+    b.push_str("""
+<script>
+async function addSch(e){e.preventDefault();const j=await BI.post('/api/schedules',{label:document.getElementById('slbl').value.trim(),playlistId:document.getElementById('spl').value,startTime:document.getElementById('sst').value,endTime:document.getElementById('sen').value,useWeekdays:document.getElementById('swd').checked});if(j.ok)location.reload();return false;}
+async function delSch(id){const j=await BI.del('/api/schedules/'+id);if(j.ok)location.reload();}
+</script>
+""")
+    bui_shell("/calendar", "Bookings", b.to_str() ?? "", st)
+}
+
+priv fn page_profiles(st: AppState) -> str {
+    let b = std.bytes.Bytes.with_capacity(4096u64)
+    b.push_str(b_page_head("SHA-256 PIN PROTECTED", "Who's using BloodInk?", "Click a profile to switch using BloodUI's built-in touch PIN pad — zero browser popups.", ""))
+    b.push_str("<div style=\"display:flex;justify-content:center;gap:22px;flex-wrap:wrap;margin-top:24px\">")
+    for i in 0u64..st.profiles.len() {
+        let pr = st.profiles[i]
+        let on = pr.id == st.active_profile_id
+        let hp = if pr.pin_hash.len() > 0u64 { "true" } else { "false" }
+        b.push_str("<div class=\"card hover\" style=\"width:230px;text-align:center;border-top:5px solid ${b_esc(pr.color)};cursor:pointer\" data-id=\"${b_esc(pr.id)}\" data-name=\"${b_esc(pr.name)}\" data-hp=\"${hp}\" onclick=\"pickProf(this)\"><div style=\"font-size:56px;margin:12px 0\">${b_esc(pr.avatar)}</div><h2 style=\"margin:4px 0 12px\">${b_esc(pr.name)} ${if pr.pin_hash.len() > 0u64 { "🔒" } else { "" }}</h2>${b_pill(if on { "Active Profile" } else { "Switch" }, if on { "ok" } else { "" })}</div>")
+    }
+    b.push_str("</div>")
+    b.push_str("""
+<script>
+async function doSwitch(id,pin){const j=await BI.post('/api/profiles/switch',{id:id,pin:pin||''});if(j.ok){BI.toast('Switched profile!','ok');setTimeout(()=>location.reload(),300);}}
+function pickProf(el){const id=el.dataset.id,name=el.dataset.name,hp=el.dataset.hp==='true';if(hp)BI.pinModal(name,pin=>doSwitch(id,pin));else doSwitch(id,'');}
+</script>
+""")
+    bui_shell("/profiles", "Profiles", b.to_str() ?? "", st)
+}
+
+priv fn page_sketch(st: AppState) -> str {
+    let html = """
+<div class="page-head"><div><span class="pill accent">800&times;480 E-PAPER CANVAS</span><h1>Pro Sketchpad</h1><p class="muted" style="margin:4px 0 0">Draw wireframes with undo, brush size, geometric tools, and live 4-gray e-paper quantization preview.</p></div><div class="head-actions"><button class="btn sec sm" onclick="undo()">Undo</button><button class="btn sec sm" onclick="toggleQ()">4-Gray Preview</button><button class="btn warn sm" onclick="clr()">Clear</button><button class="btn sm" onclick="dl()">Download PNG</button></div></div>
+<div class="card">
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+    <button class="chip on" data-c="#121212" onclick="setCol(this)">Ink Black</button>
+    <button class="chip" data-c="#60605e" onclick="setCol(this)">Dark Gray</button>
+    <button class="chip" data-c="#aeada9" onclick="setCol(this)">Light Gray</button>
+    <button class="chip" data-c="#f4f3ee" onclick="setCol(this)">Eraser</button>
+    <button class="chip" data-c="#ef4444" onclick="setCol(this)">AI Note Red</button>
+    <select id="tool"><option value="pen">Pen</option><option value="line">Line</option><option value="rect">Rectangle</option><option value="circle">Circle</option></select>
+    <label class="muted" style="display:flex;align-items:center;gap:6px">Size <input type="range" id="sz" min="1" max="24" value="4"></label>
+  </div>
+  <div class="screen-wrap" style="max-width:800px;margin:0 auto">
+    <canvas id="cv" width="800" height="480" style="width:100%;display:block;background:#f4f3ee;cursor:crosshair"></canvas>
+  </div>
+</div>
+<script>
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+let col='#121212',down=false,sx=0,sy=0,snap=null,hist=[],qMode=false;
+ctx.fillStyle='#f4f3ee';ctx.fillRect(0,0,800,480);
+function pushH(){hist.push(cv.toDataURL());if(hist.length>25)hist.shift();}
+function pos(e){const r=cv.getBoundingClientRect();return {x:(e.clientX-r.left)*(800/r.width),y:(e.clientY-r.top)*(480/r.height)};}
+function setCol(el){col=el.dataset.c;document.querySelectorAll('.chip').forEach(b=>b.classList.toggle('on',b===el));}
+function undo(){if(!hist.length)return;const img=new Image();img.onload=()=>{ctx.clearRect(0,0,800,480);ctx.drawImage(img,0,0);};img.src=hist.pop();}
+function clr(){pushH();ctx.fillStyle='#f4f3ee';ctx.fillRect(0,0,800,480);}
+function toggleQ(){qMode=!qMode;cv.style.filter=qMode?'grayscale(1) contrast(1.45)':'none';BI.toast(qMode?'4-Gray E-Ink preview ON':'Color preview ON','ok');}
+function dl(){const a=document.createElement('a');a.download='bloodink-sketch.png';a.href=cv.toDataURL();a.click();}
+cv.onpointerdown=e=>{pushH();down=true;const p=pos(e);sx=p.x;sy=p.y;snap=ctx.getImageData(0,0,800,480);ctx.beginPath();ctx.moveTo(sx,sy);};
+cv.onpointermove=e=>{
+  if(!down)return;const p=pos(e),t=document.getElementById('tool').value,lw=Number(document.getElementById('sz').value);
+  ctx.strokeStyle=col;ctx.lineWidth=col==='#f4f3ee'?Math.max(14,lw*2):lw;ctx.lineCap='round';ctx.lineJoin='round';
+  if(t==='pen'){ctx.lineTo(p.x,p.y);ctx.stroke();}
+  else{ctx.putImageData(snap,0,0);ctx.beginPath();if(t==='line'){ctx.moveTo(sx,sy);ctx.lineTo(p.x,p.y);}else if(t==='rect'){ctx.rect(sx,sy,p.x-sx,p.y-sy);}else{const rx=p.x-sx,ry=p.y-sy;ctx.arc(sx,sy,Math.hypot(rx,ry),0,Math.PI*2);}ctx.stroke();}
+};
+window.onpointerup=()=>{down=false;};
+</script>
+"""
+    bui_shell("/sketch", "Pro Sketchpad", html, st)
+}
+
+priv fn page_timeline(st: AppState) -> str {
+    let html = """
+<div class="page-head"><div><span class="pill accent">MIGRATED HISTORY</span><h1>Year Display Timeline</h1><p class="muted" style="margin:4px 0 0">Live analytics computed straight from your migrated <code>data/year-timeline.json</code>.</p></div></div>
+<div class="kpi-grid" id="tlKpi" style="margin-bottom:16px"></div>
+<div class="card" id="tlBars">Loading timeline analytics...</div>
+<script>
+BI.get('/api/timeline').then(d=>{
+  const es=Array.isArray(d.entries)?d.entries:(Array.isArray(d)?d:[]);
+  const cnt={};es.forEach(e=>{if(e&&e.pluginId)cnt[e.pluginId]=(cnt[e.pluginId]||0)+1;});
+  const top=Object.entries(cnt).sort((a,b)=>b[1]-a[1]);
+  const mx=top[0]?top[0][1]:1;
+  document.getElementById('tlKpi').innerHTML='<div class="kpi"><b>'+es.length+'</b><span>Total Displays</span></div><div class="kpi"><b style="color:var(--accent)">'+top.length+'</b><span>Unique Plugins</span></div><div class="kpi"><b style="color:var(--accent2);font-size:15px">'+(top[0]?top[0][0]:'-')+'</b><span>Most Shown</span></div>';
+  document.getElementById('tlBars').innerHTML=top.map(([id,n])=>'<div style="margin:10px 0"><div style="display:flex;justify-content:space-between;font-size:13px"><b>'+id+'</b><span class="mono">'+n+'x ('+Math.round(n*100/Math.max(1,es.length))+'%)</span></div><div style="height:12px;background:var(--card2);border:1px solid var(--border);border-radius:99px;overflow:hidden;margin-top:5px"><div style="width:'+Math.round(n*100/mx)+'%;height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2));border-radius:99px"></div></div></div>').join('')||'<p class="muted">No timeline entries yet.</p>';
+});
+</script>
+"""
+    bui_shell("/timeline", "Timeline", html, st)
+}
+
+priv fn page_health(st: AppState) -> str {
+    let avg_us = if st.total_renders > 0u64 { st.render_us_total / st.total_renders } else { 0u64 }
+    let b = std.bytes.Bytes.with_capacity(6144u64)
+    b.push_str(b_page_head("LIVE TELEMETRY", "Health & Event Log", "Real-time metrics measured directly inside the pure Blood engine.", "<a class=\"btn sec sm\" href=\"/api/health/csv\">Export CSV</a>"))
+    b.push_str("<div class=\"kpi-grid\" style=\"margin-bottom:16px\">")
+    b.push_str(b_kpi("${st.total_renders}", "Renders", "", ""))
+    b.push_str(b_kpi("${avg_us}us", "Avg Render", "", "var(--accent2)"))
+    b.push_str(b_kpi("${st.unchanged_skips}", "Skips Saved", "", "var(--accent)"))
+    b.push_str(b_kpi("v${st.ota_version}", "OTA Ready", "", "var(--amber)"))
+    b.push_str("</div><div class=\"card\"><table><tr><th>Kind</th><th>Event Message</th></tr>")
+    for i in 0u64..st.health_log.len() {
+        let ev = st.health_log[i]
+        b.push_str("<tr><td>${b_pill(ev.kind, "accent")}</td><td>${b_esc(ev.message)}</td></tr>")
+    }
+    b.push_str("</table></div>")
+    bui_shell("/health", "Health", b.to_str() ?? "", st)
+}
+
+priv fn page_recharge(st: AppState) -> str {
+    let batt: u32 = if st.devices.len() > 0u64 { st.devices[0u64].battery_pct } else { 80u32 }
+    let empty_r: [ScheduleRule] = []
+    let empty_p: [PowerProfile] = []
+    let pwr = estimate_battery_7day(st.global_power, batt, empty_r, empty_p)
+    let html = "<div class=\"card\"><div class=\"card-title\"><h2>7-Day Physics Battery Estimator</h2><a class=\"btn\" href=\"/api/recharge/reminder.ics\">Download Real .ics Reminder</a></div><div class=\"kpi-grid\">${b_kpi("${pwr.full_charge_days.to_u32()}d", "Full Charge", "", "var(--accent2)")}${b_kpi("${pwr.remaining_days.to_u32()}d", "Remaining (${batt}%)", "", "var(--accent)")}${b_kpi("${pwr.wakes_per_day.to_u32()}", "Wakes / Day", "", "")}${b_kpi("${pwr.savings_pct.to_u32()}%", "Savings vs 5m", "", "var(--amber)")}</div><p class=\"muted\" style=\"margin-top:14px\">The downloaded calendar reminder uses your real computed <b>${pwr.remaining_days.to_u32()} days remaining</b> (fixed from legacy hardcoded estimate).</p></div>"
+    bui_shell("/recharge", "Recharge Planner", "${b_page_head("ENERGY MODEL", "Recharge Planner", "2,016-slot 7-day LiPo projection for your TRMNL OG.", "")}${html}", st)
+}
+
+priv fn page_inspiration(st: AppState) -> str {
+    let html = """
+<div class="page-head"><div><span class="pill accent">MIGRATED PINS</span><h1>Inspiration Board</h1><p class="muted" style="margin:4px 0 0">Loaded directly from your migrated <code>data/inspiration-pins.json</code>.</p></div></div>
+<div class="grid" id="insGrid"><div class="card">Loading inspiration pins...</div></div>
+<script>
+BI.get('/api/inspiration').then(d=>{
+  const list=Array.isArray(d.pins)?d.pins:(Array.isArray(d.items)?d.items:(Array.isArray(d)?d:Object.values(d||{})));
+  document.getElementById('insGrid').innerHTML=list.filter(p=>p&&typeof p==='object').map(p=>'<div class="card hover"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><span class="pill accent">'+(p.typeLabel||p.tag||p.category||'IDEA')+'</span><span class="muted" style="font-size:11px">'+(p.author||'')+'</span></div><h3 style="margin:6px 0 4px">'+(p.title||p.name||'Pin')+'</h3><p class="muted" style="margin:0 0 10px">'+(p.description||p.note||'')+'</p>'+(p.sourceUrl?'<a class="btn sec sm" href="'+p.sourceUrl+'" target="_blank" rel="noopener">View Source &nearr;</a>':'')+'</div>').join('')||'<div class="card">No inspiration pins saved yet.</div>';
+});
+</script>
+"""
+    bui_shell("/inspiration", "Inspiration", html, st)
+}
+
+priv fn page_saved(st: AppState) -> str {
+    let b = std.bytes.Bytes.with_capacity(2048u64)
+    b.push_str(b_page_head("BOOKMARKS", "Saved Plugins", "Star any plugin in Studio to pin it here for instant access.", ""))
+    if st.saved_plugins.len() == 0u64 {
+        b.push_str("<div class=\"card\"><p class=\"muted\">No starred plugins yet. Open <a href=\"/\" style=\"color:var(--accent)\">Studio</a> and tap the ☆ button on any plugin!</p></div>")
+    } else {
+        b.push_str("<div class=\"grid\">")
+        for i in 0u64..st.saved_plugins.len() {
+            let pid = st.saved_plugins[i]
+            b.push_str("<div class=\"card hover\"><div class=\"screen-wrap\"><img class=\"frame\" src=\"/api/plugins/${b_esc(pid)}/preview.png\"></div><div style=\"display:flex;justify-content:space-between;align-items:center;margin-top:10px\"><b>${b_esc(pid)}</b><button class=\"btn sm\" data-id=\"${b_esc(pid)}\" onclick=\"BI.post('/api/plugins/'+this.dataset.id+'/activate',{}).then(()=>BI.toast('Live!','ok'))\">Show</button></div></div>")
+        }
+        b.push_str("</div>")
+    }
+    bui_shell("/saved", "Saved", b.to_str() ?? "", st)
+}
+
+priv fn page_backup(st: AppState) -> str {
+    let body = "${b_page_head("NON-DESTRUCTIVE SNAPSHOTS", "Backup & Export", "Your migrated legacy data/state.json is never overwritten — BloodInk saves runtime state to data/bloodink-state.json and themes to data/bloodink-theme.json.", "")}<div class=\"grid-2\"><div class=\"card\"><h3>State Snapshot</h3><p class=\"muted\">Includes playlists, bookings, power profile, devices, and live status.</p><a class=\"btn\" href=\"/api/backup/export\" download=\"bloodink-backup.json\">Download State JSON</a></div><div class=\"card\"><h3>Health Event Log</h3><p class=\"muted\">Export render timings, OTA offers, and deep-clean events as CSV.</p><a class=\"btn sec\" href=\"/api/health/csv\">Download Health CSV</a></div></div>"
+    bui_shell("/backup", "Backup", body, st)
+}
+
+priv fn page_settings(st: AppState) -> str {
+    let body = "${b_page_head("SYSTEM & FIRMWARE", "Settings", "Tune sleep interval, live sync, Fair-Deck rotation, language, and inspect Firmware v2.0.0 OTA status.", "")}<div class=\"grid-2\"><div class=\"card\"><h3>Power &amp; Sync</h3><div class=\"kpi-grid\" style=\"margin-bottom:14px\">${b_kpi("${st.global_power.sleep_seconds}s", "Sleep", "", "")}${b_kpi("${st.live_sync_mode}", "Live Sync", "", "var(--accent)")}${b_kpi(st.rotation_mode, "Rotation", "", "var(--accent2)")}</div><div style=\"display:flex;gap:8px;flex-wrap:wrap\"><button class=\"btn\" onclick=\"sp(3600)\">1h Saver</button><button class=\"btn sec\" onclick=\"sp(300)\">5m Balanced</button><button class=\"btn mint\" onclick=\"ls()\">Toggle Live Sync (20s)</button><button class=\"btn sec\" onclick=\"rot('fair-deck')\">Fair-Deck</button><button class=\"btn sec\" onclick=\"rot('round-robin')\">Round-Robin</button></div></div><div class=\"card\"><h3>Appearance &amp; Firmware</h3><p class=\"muted\">OTA Firmware: <b style=\"color:var(--accent2)\">v${b_esc(st.ota_version)}</b> staged at <code>/api/device/ota</code></p><div style=\"display:flex;gap:8px;flex-wrap:wrap;margin-top:12px\"><a class=\"btn\" href=\"/themes\">Open Theme Forge</a><button class=\"btn sec\" onclick=\"lg('da')\">Dansk</button><button class=\"btn sec\" onclick=\"lg('en')\">English</button></div></div></div><script>async function sp(s){await BI.post('/api/power',{sleepSeconds:s});location.reload();}async function ls(){await BI.post('/api/power',{liveSyncMode:${if st.live_sync_mode { "false" } else { "true" }}});location.reload();}async function rot(m){await BI.post('/api/rotation',{mode:m});location.reload();}async function lg(l){await BI.put('/api/settings',{language:l});location.reload();}</script>"
+    bui_shell("/settings", "Settings", body, st)
+}
+
+priv fn page_plugin_detail(pid: str, st: AppState) -> str {
+    let all = all_plugin_manifests()
+    let idx: u64 = 0u64
+    let found = false
+    for i in 0u64..all.len() {
+        if all[i].id == pid { idx = i; found = true; break }
+    }
+    if !found {
+        return bui_shell("/gallery", "Plugin Not Found", "<div class=\"card\"><h2>Plugin not found: ${b_esc(pid)}</h2><a class=\"btn\" href=\"/gallery\">Back to Gallery</a></div>", st)
+    }
+    let m = all[idx]
+    let prev_id = all[if idx == 0u64 { all.len() - 1u64 } else { idx - 1u64 }].id.clone()
+    let next_id = all[(idx + 1u64) % all.len()].id.clone()
+    let companion = if pid == "acrylic-weather-cards" { "/cards" } else if pid == "daily-done-log" { "/done" } else if pid == "daily-intake-log" { "/intake" } else { "" }
+    let comp_btn = if companion.len() > 0u64 { "<a class=\"btn mint sm\" href=\"${companion}\">Open Full Companion &rarr;</a>" } else { "" }
+
+    let b = std.bytes.Bytes.with_capacity(8192u64)
+    b.push_str(b_page_head("BLOODUI PLUGIN APP · ${m.category}", m.name, m.description, "<a class=\"btn sec sm\" href=\"/plugin/${b_esc(prev_id)}\">&larr; Prev</a><a class=\"btn sec sm\" href=\"/plugin/${b_esc(next_id)}\">Next &rarr;</a>${comp_btn}"))
+    b.push_str("<div class=\"studio-grid\"><div class=\"bezel\"><div class=\"card-title\" style=\"margin-bottom:10px\"><div>${b_pill(m.nominal_mode, "accent")} ${b_pill(m.profile_hint, "")} ${b_pill("refresh ${m.refresh_seconds}s", "ok")}</div><span class=\"mono muted\">${b_esc(m.id)}</span></div>")
+    b.push_str("<div class=\"screen-wrap\"><div class=\"cmp-wrap\" id=\"pdCmp\"><img id=\"pdEink\" src=\"/api/plugins/${b_esc(pid)}/preview.png\"><img id=\"pdRaw\" class=\"cmp-top\" src=\"/api/plugins/${b_esc(pid)}/raw.png\"><span class=\"cmp-lbl l\">RAW SOURCE</span><span class=\"cmp-lbl r\">E-INK OUTPUT</span><div class=\"cmp-line\"></div><div class=\"cmp-knob\">&harr;</div></div></div>")
+    b.push_str("<div style=\"display:flex;gap:8px;flex-wrap:wrap;margin-top:12px\"><button class=\"btn\" onclick=\"pdShow()\">Show on E-Ink</button><button class=\"btn mint\" onclick=\"pdPeek()\">1m Peek</button><button class=\"btn sec\" onclick=\"pdRerend()\">Re-Render</button><button class=\"btn warn\" onclick=\"BI.post('/api/device/clean',{}).then(()=>BI.toast('Deep clean scheduled','warn'))\">Deep Clean</button></div>")
+    b.push_str("<div class=\"kpi-grid\" id=\"pdKpi\" style=\"margin-top:12px\"><div class=\"kpi\"><b>-</b><span>Render Time</span></div><div class=\"kpi\"><b>-</b><span>.inkd Bytes</span></div><div class=\"kpi\"><b>-</b><span>Black Ink</span></div><div class=\"kpi\"><b>-</b><span>CRC32</span></div></div></div>")
+
+    b.push_str("<div style=\"display:flex;flex-direction:column;gap:var(--gap)\"><div class=\"card\"><div class=\"card-title\"><h3>Unified BloodUI E-Paper Theme</h3><a class=\"btn sec sm\" href=\"/themes\">Full Forge</a></div><p class=\"muted\" style=\"margin:0 0 10px\">This plugin inherits your active BloodUI theme (<b>${b_esc(st.ui_theme.name)}</b>). Flip polarity below to preview Light Paper vs Inverted Dark E-Ink across all 17 plugins live:</p><div class=\"chip-bar\"><button class=\"chip${if st.ui_theme.ep_polarity == "light" { " on" } else { "" }}\" onclick=\"setEpPol('light',this)\">Light Paper</button><button class=\"chip${if st.ui_theme.ep_polarity == "dark" { " on" } else { "" }}\" onclick=\"setEpPol('dark',this)\">Inverted Dark E-Ink</button><button class=\"chip${if st.ui_theme.ep_polarity == "auto" { " on" } else { "" }}\" onclick=\"setEpPol('auto',this)\">Auto (Follow Theme)</button></div></div>")
+
+    b.push_str("<div class=\"card\"><h3 style=\"margin:0 0 10px\">Playlist Membership</h3><div class=\"chip-bar\">")
+    for pi in 0u64..st.playlists.len() {
+        let pl = st.playlists[pi]
+        let inside = false
+        for j in 0u64..pl.items.len() {
+            if pl.items[j] == pid { inside = true; break }
+        }
+        b.push_str("<button class=\"chip${if inside { " on" } else { "" }}\" data-pl=\"${b_esc(pl.id)}\" onclick=\"togMem(this)\">${b_esc(pl.name)}</button>")
+    }
+    b.push_str("</div></div></div></div>")
+    b.push_str("""
+<script>
+const PID='${b_esc(pid)}';
+async function loadMeta(){
+  const m=await BI.get('/api/plugins/'+PID+'/meta');
+  if(!m.ok)return;
+  document.getElementById('pdKpi').innerHTML='<div class="kpi"><b style="color:var(--accent2)">'+m.elapsedUs+'us</b><span>Render Time</span></div><div class="kpi"><b>'+Math.round(m.inkdBytes/1024)+' KB</b><span>'+m.bpp+'-bit '+m.profile+'</span></div><div class="kpi"><b>'+m.blackPct.toFixed(1)+'%</b><span>Black Ink</span></div><div class="kpi"><b class="mono" style="font-size:13px">'+m.hash.slice(0,10)+'</b><span>Frame Hash</span></div>';
+}
+function bust(){const ts=Date.now();document.getElementById('pdEink').src='/api/plugins/'+PID+'/preview.png?t='+ts;document.getElementById('pdRaw').src='/api/plugins/'+PID+'/raw.png?t='+ts;loadMeta();}
+async function pdShow(){await BI.post('/api/plugins/'+PID+'/activate',{});BI.toast('Live on E-Ink: '+PID,'ok');BI.pulse();}
+async function pdPeek(){await BI.post('/api/plugins/'+PID+'/peek',{});BI.toast('1m Peek started!','ok');}
+async function pdRerend(){const j=await BI.post('/api/plugins/'+PID+'/render',{});if(j.ok){bust();BI.toast('Re-rendered in '+j.elapsedUs+'us','ok');}}
+async function setEpPol(pol,el){
+  const j=await BI.post('/api/theme',{epPolarity:pol});
+  if(j.ok){document.querySelectorAll('.chip-bar .chip').forEach(c=>{if(c.getAttribute('onclick')&&c.getAttribute('onclick').startsWith('setEpPol'))c.classList.remove('on');});el.classList.add('on');bust();BI.toast('E-Paper polarity: '+pol,'ok');}
+}
+async function togMem(el){
+  const j=await BI.post('/api/playlists/'+el.dataset.pl+'/toggle-item',{pluginId:PID});
+  if(j.ok){el.classList.toggle('on',j.added);BI.toast((j.added?'Added to ':'Removed from ')+el.textContent,'ok');}
+}
+loadMeta();
+</script>
+""")
+    bui_shell("/gallery", m.name, b.to_str() ?? "", st)
 }
 
 pub fn render_studio_page(route: str, st: AppState) -> str {
-    if route == "/cards" {
-        return render_cards_page(st)
+    if route == "/" { return page_studio(st) }
+    if route.starts_with("/plugin/") {
+        return page_plugin_detail(route[8u64..route.len()].clone(), st)
     }
-    if route == "/" {
-        let all = all_plugin_manifests()
-        let empty_r: [ScheduleRule] = []
-        let empty_p: [PowerProfile] = []
-        let pwr = estimate_battery_7day(st.global_power, 80u32, empty_r, empty_p)
-        let b = std.bytes.Bytes.with_capacity(8192u64)
-        b.push_str("<div class=\"studio-grid\" style=\"display:grid;grid-template-columns:1.55fr 1fr;gap:18px;align-items:start\">")
-        b.push_str("<div style=\"display:flex;flex-direction:column;gap:16px\">")
-        b.push_str("<div class=\"bezel\"><div style=\"display:flex;justify-content:space-between;align-items:center;margin-bottom:10px\"><div><b style=\"font-size:15px\">${st.active_plugin_id}</b> <span class=\"pill ok\">${if st.schedule_enabled { "SCHED ON" } else { "SCHED OFF" }}</span></div><span class=\"mono muted\">800&times;480 &middot; ${st.global_power.sleep_seconds}s sleep</span></div><div class=\"screen-wrap\"><img id=\"prev\" class=\"frame\" src=\"/api/preview/current.png\" alt=\"E-Paper Live Preview\"></div><div style=\"display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center\"><button class=\"btn sec\" onclick=\"act('/api/playlist/step?dir=prev')\">&larr; Prev</button><button class=\"btn\" onclick=\"act('/api/playlist/step?dir=next')\">Next &rarr;</button><button class=\"btn sec\" onclick=\"act('/api/plugins/${st.active_plugin_id}/render')\">Re-Render</button><button class=\"btn sec\" onclick=\"act('/api/live/refresh')\">Refresh Live</button><button class=\"btn warn\" onclick=\"act('/api/device/clean')\">Clean Display</button><button class=\"btn sec\" onclick=\"toggleRaw()\">Raw / E-Ink</button></div><div class=\"muted\" id=\"msg\" style=\"margin-top:8px\">Open-Meteo: <b>${st.live.temp_c}&deg;C</b> (${st.live.wind_ms} m/s) &middot; Din Avis: <b>${st.live.news_items.len()} live headlines</b> &middot; Phrases: <b>${st.live.morning_total}</b></div></div>")
-        b.push_str("<div class=\"card\"><div style=\"display:flex;justify-content:space-between;align-items:center\"><h3 style=\"margin:0\">Power &amp; 7-Day Battery Estimator</h3><span class=\"pill gold\">OTA v${st.ota_version} READY</span></div><div class=\"kpi-grid\"><div class=\"kpi\"><b style=\"color:var(--green)\">${pwr.full_charge_days.to_u32()}d</b><span>Full Charge</span></div><div class=\"kpi\"><b>${pwr.savings_pct.to_u32()}%</b><span>Savings vs 5m</span></div><div class=\"kpi\"><b>${pwr.wakes_per_day.to_u32()}</b><span>Wakes / Day</span></div><div class=\"kpi\"><b>${st.schedules.len()}</b><span>Active Bookings</span></div></div></div>")
-        b.push_str("<div class=\"card\"><div style=\"display:flex;justify-content:space-between;align-items:center;margin-bottom:8px\"><h3 style=\"margin:0\">Playlists (${st.playlists.len()})</h3><form onsubmit=\"return addPl(event)\" style=\"display:flex;gap:6px\"><input id=\"plName\" placeholder=\"New playlist...\" style=\"padding:6px 10px;width:140px\"><button class=\"btn sm\">+ Add</button></form></div><div style=\"display:flex;gap:6px;flex-wrap:wrap\">")
-        for pi in 0u64..st.playlists.len() {
-            let pl = st.playlists[pi]
-            let cls = if pl.id == st.active_playlist_id { "btn" } else { "btn sec" }
-            b.push_str("<button class=\"${cls}\" onclick=\"act('/api/playlists/${pl.id}/select')\">${pl.name} <span class=\"mono\" style=\"opacity:.75\">(${pl.items.len()})</span></button>")
-        }
-        b.push_str("</div></div></div>")
-        b.push_str("<div class=\"card\"><div style=\"display:flex;justify-content:space-between;align-items:center;margin-bottom:10px\"><h3 style=\"margin:0\">17 Pure-Blood Plugins</h3><button class=\"btn sec sm\" onclick=\"act('/api/rotation/reset')\">New Cycle</button></div><div style=\"display:grid;gap:7px;max-height:680px;overflow:auto;padding-right:2px\">")
-        for i in 0u64..all.len() {
-            let p = all[i]
-            let on = p.id == st.active_plugin_id
-            b.push_str("<div style=\"display:flex;justify-content:space-between;align-items:center;background:${if on { "rgba(239,123,231,0.12)" } else { "var(--card2)" }};border:1px solid ${if on { "var(--accent)" } else { "var(--border)" }};padding:9px 11px;border-radius:11px;gap:8px\"><div style=\"min-width:0\"><b style=\"font-size:13px\">${p.name}</b><div class=\"muted\" style=\"font-size:11.5px\">${p.nominal_mode} &middot; ${p.profile_hint}</div></div><div style=\"display:flex;gap:5px;flex-shrink:0\"><button class=\"btn sec sm\" onclick=\"act('/api/plugins/${p.id}/peek')\">1m</button><button class=\"btn${if on { "" } else { " sec" }} sm\" onclick=\"show('${p.id}')\">${if on { "Live" } else { "Show" }}</button></div></div>")
-        }
-        b.push_str("</div></div></div><script>let raw=false;async function act(u){const r=await fetch(u,{method:'POST'});const j=await r.json();document.getElementById('msg').textContent=JSON.stringify(j);document.getElementById('prev').src='/api/preview/current.png?t='+Date.now();}async function show(id){await act('/api/plugins/'+id+'/activate');location.reload();}async function addPl(e){e.preventDefault();const n=document.getElementById('plName').value.trim();if(!n)return false;await fetch('/api/playlists',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:n,activate:true})});location.reload();return false;}function toggleRaw(){raw=!raw;document.getElementById('prev').src=(raw?'/api/plugins/${st.active_plugin_id}/raw.png':'/api/preview/current.png')+'?t='+Date.now();}</script>")
-        return studio_shell_html("/", "Studio", b.to_str() ?? "", st)
-    }
-    if route == "/gallery" {
-        let all = all_plugin_manifests()
-        let b = std.bytes.Bytes.with_capacity(6144u64)
-        b.push_str("<div style=\"display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px\"><h2 style=\"margin:0\">Plugin Gallery (17 Pure-Blood Webapps)</h2><div style=\"display:flex;gap:6px\"><input id=\"gq\" placeholder=\"Search plugins...\" oninput=\"flt()\"><button class=\"btn sec sm\" onclick=\"mode='all';flt()\">All</button><button class=\"btn sec sm\" onclick=\"mode='1bit';flt()\">1-bit</button><button class=\"btn sec sm\" onclick=\"mode='2bit';flt()\">2-bit</button></div></div><div class=\"grid\" id=\"gg\">")
-        for i in 0u64..all.len() {
-            let p = all[i]
-            b.push_str("<div class=\"card gitem\" data-m=\"${p.nominal_mode}\" data-n=\"${p.name} ${p.id}\"><div class=\"screen-wrap\"><img class=\"frame\" loading=\"lazy\" src=\"/api/plugins/${p.id}/preview.png\" onclick=\"window.open(this.src,'_blank')\" style=\"cursor:zoom-in\"></div><div style=\"margin-top:10px;display:flex;justify-content:space-between;align-items:center\"><b>${p.name}</b><span class=\"pill\">${p.nominal_mode}</span></div><p class=\"muted\" style=\"margin:4px 0 10px\">${p.description}</p><div style=\"display:flex;gap:6px\"><button class=\"btn sm\" onclick=\"fetch('/api/plugins/${p.id}/activate',{method:'POST'}).then(()=>location.href='/')\">Show on E-Ink</button><button class=\"btn sec sm\" onclick=\"fetch('/api/plugins/${p.id}/peek',{method:'POST'})\">1m Peek</button></div></div>")
-        }
-        b.push_str("</div><script>let mode='all';function flt(){const q=document.getElementById('gq').value.toLowerCase();document.querySelectorAll('.gitem').forEach(el=>{const ok=(mode==='all'||el.dataset.m===mode)&&el.dataset.n.toLowerCase().includes(q);el.style.display=ok?'':'none';});}</script>")
-        return studio_shell_html("/gallery", "Gallery", b.to_str() ?? "", st)
-    }
-    if route == "/done" {
-        let b = std.bytes.Bytes.with_capacity(4096u64)
-        b.push_str("<div style=\"max-width:600px;margin:0 auto;display:flex;flex-direction:column;gap:16px\"><div class=\"card\" style=\"display:flex;justify-content:space-between;align-items:center\"><div><h2 style=\"margin:0\">Opgaver N&aring;et</h2><div class=\"muted\">Persists directly to <code>data/done-log.json</code> &amp; updates e-ink</div></div><span class=\"pill ok\">${st.done_items.len()} n&aring;et</span></div><form class=\"card\" onsubmit=\"return addDone(event)\" style=\"display:flex;flex-direction:column;gap:10px\"><textarea id=\"dt\" rows=\"2\" placeholder=\"Hvad har du n&aring;et lige nu?\" required></textarea><input id=\"dr\" placeholder=\"Mangler der stadig noget? (valgfrit)\"><div style=\"display:flex;gap:6px;flex-wrap:wrap\" id=\"tbar\"><button type=\"button\" class=\"btn sm\" data-t=\"OPGAVE\" onclick=\"setTag(this)\">OPGAVE</button><button type=\"button\" class=\"btn sec sm\" data-t=\"ARBEJDE\" onclick=\"setTag(this)\">ARBEJDE</button><button type=\"button\" class=\"btn sec sm\" data-t=\"HJEM\" onclick=\"setTag(this)\">HJEM</button><button type=\"button\" class=\"btn sec sm\" data-t=\"SUNDHED\" onclick=\"setTag(this)\">SUNDHED</button><button type=\"button\" class=\"btn sec sm\" data-t=\"PROJEKT\" onclick=\"setTag(this)\">PROJEKT</button></div><button class=\"btn\" type=\"submit\">Tilf&oslash;j gennemf&oslash;rt opgave &check;</button></form><div class=\"card\" style=\"display:flex;flex-direction:column;gap:8px\"><h3 style=\"margin:0 0 4px\">Logget</h3>")
-        for i in 0u64..st.done_items.len() {
-            let it = st.done_items[i]
-            b.push_str("<div style=\"background:var(--card2);border:1px solid var(--border);border-radius:11px;padding:10px 12px\"><b>${it.title}</b><div class=\"muted\" style=\"margin-top:2px\"><span class=\"pill\">${it.category}</span> ${it.note}</div></div>")
-        }
-        b.push_str("</div></div><script>let TAG='OPGAVE';function setTag(el){TAG=el.dataset.t;document.querySelectorAll('#tbar button').forEach(b=>b.className=b===el?'btn sm':'btn sec sm');}async function addDone(e){e.preventDefault();const t=document.getElementById('dt').value.trim();if(!t)return false;await fetch('/api/done',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:t,category:TAG,remaining:document.getElementById('dr').value.trim()})});location.reload();return false;}</script>")
-        return studio_shell_html("/done", "Opgaver Nået", b.to_str() ?? "", st)
-    }
-    if route == "/intake" {
-        let total: u32 = 0u32
-        for i in 0u64..st.intake_boxes.len() { total = total + st.intake_boxes[i].count }
-        let b = std.bytes.Bytes.with_capacity(4096u64)
-        b.push_str("<div style=\"max-width:620px;margin:0 auto;display:flex;flex-direction:column;gap:14px\"><div class=\"card\" style=\"display:flex;justify-content:space-between;align-items:center\"><div><h2 style=\"margin:0\">Dagsrytme i dag</h2><div class=\"muted\">Persists directly to <code>data/intake-log.json</code> &amp; updates e-ink</div></div><span class=\"pill ok\">${total} i alt</span></div><div style=\"display:grid;grid-template-columns:1fr 1fr;gap:12px\">")
-        for i in 0u64..st.intake_boxes.len() {
-            let bx = st.intake_boxes[i]
-            b.push_str("<div class=\"card\" style=\"text-align:center;display:flex;flex-direction:column;gap:8px\"><div style=\"font-size:13px;font-weight:900;text-transform:uppercase;letter-spacing:.05em\">${bx.label}</div><div class=\"mono\" style=\"font-size:48px;font-weight:900;line-height:1;color:var(--accent)\">${bx.count}</div><div style=\"display:grid;grid-template-columns:1fr 2fr;gap:8px\"><button class=\"btn sec\" style=\"justify-content:center;font-size:18px\" onclick=\"bump('${bx.id}',-1)\">&minus;</button><button class=\"btn\" style=\"justify-content:center;font-size:18px\" onclick=\"bump('${bx.id}',1)\">+1</button></div></div>")
-        }
-        b.push_str("</div></div><script>async function bump(id,d){await fetch('/api/intake/bump',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id,delta:d})});location.reload();}</script>")
-        return studio_shell_html("/intake", "Dagsrytme", b.to_str() ?? "", st)
-    }
-    if route == "/profiles" {
-        let b = std.bytes.Bytes.with_capacity(2048u64)
-        b.push_str("<h2 style=\"text-align:center;font-size:28px;margin-bottom:22px\">Who's using BloodInk?</h2><div style=\"display:flex;justify-content:center;gap:20px;flex-wrap:wrap\">")
-        for i in 0u64..st.profiles.len() {
-            let pr = st.profiles[i]
-            let lock = if pr.pin_hash.len() > 0u64 { " &#128274;" } else { "" }
-            b.push_str("<div class=\"card\" style=\"width:210px;text-align:center;border-top:5px solid ${pr.color};cursor:pointer\" onclick=\"sw('${pr.id}',${if pr.pin_hash.len() > 0u64 { "true" } else { "false" }})\"><div style=\"font-size:52px;margin:10px 0\">${pr.avatar}</div><h3 style=\"margin:4px 0 12px\">${pr.name}${lock}</h3><span class=\"pill${if pr.id == st.active_profile_id { " ok" } else { "" }}\">${if pr.id == st.active_profile_id { "Active" } else { "Switch" }}</span></div>")
-        }
-        b.push_str("</div><script>async function sw(id,hp){const pin=hp?prompt('Enter 4-digit PIN:'):'';if(hp&&pin===null)return;const r=await fetch('/api/profiles/switch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id,pin:pin||''})});const j=await r.json();if(!j.ok)alert(j.error||'Invalid PIN');else location.reload();}</script>")
-        return studio_shell_html("/profiles", "Profiles", b.to_str() ?? "", st)
-    }
-    if route == "/calendar" {
-        let b = std.bytes.Bytes.with_capacity(3072u64)
-        b.push_str("<div class=\"card\"><div style=\"display:flex;justify-content:space-between;align-items:center;margin-bottom:12px\"><h2 style=\"margin:0\">Active Bookings (${st.schedules.len()})</h2><button class=\"btn\" onclick=\"fetch('/api/schedules/settings',{method:'POST'}).then(()=>location.reload())\">${if st.schedule_enabled { "Disable Scheduler" } else { "Enable Scheduler" }}</button></div><table><tr><th>Booking</th><th>Playlist</th><th>Time Window</th><th>Active Rules</th></tr>")
-        for i in 0u64..st.schedules.len() {
-            let s = st.schedules[i]
-            b.push_str("<tr><td><b>${s.label}</b></td><td><span class=\"pill\">${s.playlist_id}</span></td><td class=\"mono\">${format_hhmm(s.start_min)}&ndash;${format_hhmm(s.end_min)}</td><td>${if s.use_weekdays { "<span class=\"pill ok\">Weekdays</span> " } else { "" }}${if s.use_year_range { "<span class=\"pill gold\">Year Range</span>" } else { "" }}</td></tr>")
-        }
-        b.push_str("</table><p class=\"muted\" style=\"margin-top:12px\">Fallback playlist: <b>${st.fallback_playlist_id}</b> &middot; Auto-evaluated live on <code>/api/device/next</code></p></div>")
-        return studio_shell_html("/calendar", "Bookings", b.to_str() ?? "", st)
-    }
-    if route == "/themes" {
-        let html = """
-<div class="card"><h2>Theme Studio</h2><p class="muted">Instant CSS-variable presets persisted to your browser + server dark/light toggle. Your migrated <b>my theme</b> (obsidian plum + orchid) is active by default!</p>
-<div class="grid" style="margin-top:14px">
-  <div class="card" style="background:#100b13;border-color:#ef7be7"><b>My Theme (Plum Orchid)</b><p class="muted">Your migrated custom theme</p><button class="btn sm" onclick="ap({'--bg':'#100b13','--card':'#221829','--card2':'#2d2036','--ink':'#eeedf2','--border':'#40304b','--accent':'#ef7be7','--accent-ink':'#141016'})">Apply</button></div>
-  <div class="card" style="background:#0c111d;border-color:#38d9e8"><b>Midnight Cyan</b><p class="muted">Deep slate + crisp cyan</p><button class="btn sm" onclick="ap({'--bg':'#0c111d','--card':'#141c2f','--card2':'#1b263f','--ink':'#eef4ff','--border':'#2a3a5c','--accent':'#38d9e8','--accent-ink':'#081018'})">Apply</button></div>
-  <div class="card" style="background:#12100d;border-color:#f5b53d"><b>Obsidian Gold</b><p class="muted">Warm dark studio</p><button class="btn sm" onclick="ap({'--bg':'#12100d','--card':'#201b15','--card2':'#2b241c','--ink':'#f7f1e3','--border':'#4a3e2e','--accent':'#f5b53d','--accent-ink':'#141008'})">Apply</button></div>
-  <div class="card" style="background:#f3f1ec;color:#151318;border-color:#cbc6bd"><b>Paper Light</b><p style="color:#655f6e;font-size:13px">High-contrast daylight</p><button class="btn sm" onclick="srvT('light')">Apply Light</button></div>
-</div>
-<div style="display:flex;gap:8px;margin-top:16px"><button class="btn sec" onclick="srvT('dark')">Reset Server Dark</button><button class="btn sec" onclick="srvL('da')">Dansk (DA)</button><button class="btn sec" onclick="srvL('en')">English (EN)</button></div></div>
-<script>function ap(v){localStorage.setItem('bloodink_theme',JSON.stringify(v));location.reload();}async function srvT(t){localStorage.removeItem('bloodink_theme');await fetch('/api/settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({theme:t})});location.reload();}async function srvL(l){await fetch('/api/settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({language:l})});location.reload();}</script>
-"""
-        return studio_shell_html("/themes", "Theme Studio", html, st)
-    }
-    if route == "/sketch" {
-        let html = """
-<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px"><h2 style="margin:0">800&times;480 E-Paper Plugin Sketchpad</h2><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sec sm" onclick="col='#121212'">Black</button><button class="btn sec sm" onclick="col='#60605e'">Dark Gray</button><button class="btn sec sm" onclick="col='#aeada9'">Light Gray</button><button class="btn sec sm" onclick="col='#f4f3ee'">Eraser</button><button class="btn sm" style="background:#ef4444;border-color:#ef4444;color:#fff" onclick="col='#ef4444'">AI Note Red</button><button class="btn sec sm" onclick="c.fillStyle='#f4f3ee';c.fillRect(0,0,800,480)">Clear</button><button class="btn sm" onclick="dl()">Download PNG</button></div></div><canvas id="cv" width="800" height="480" style="border:2px solid var(--border);border-radius:10px;background:#f4f3ee;max-width:100%;cursor:crosshair"></canvas></div>
-<script>const cv=document.getElementById('cv'),c=cv.getContext('2d');c.fillStyle='#f4f3ee';c.fillRect(0,0,800,480);let d=false,col='#121212';cv.onpointerdown=e=>{d=true;c.beginPath();c.moveTo(e.offsetX,e.offsetY)};cv.onpointermove=e=>{if(!d)return;c.strokeStyle=col;c.lineWidth=col==='#f4f3ee'?18:3;c.lineCap='round';c.lineTo(e.offsetX,e.offsetY);c.stroke()};window.onpointerup=()=>d=false;function dl(){const a=document.createElement('a');a.download='bloodink-sketch.png';a.href=cv.toDataURL();a.click();}</script>
-"""
-        return studio_shell_html("/sketch", "Sketchpad", html, st)
-    }
-    if route == "/health" {
-        let b = std.bytes.Bytes.with_capacity(4096u64)
-        b.push_str("<div class=\"card\"><div style=\"display:flex;justify-content:space-between;align-items:center;margin-bottom:12px\"><h2 style=\"margin:0\">Device Health &amp; Event Log</h2><a class=\"btn sec sm\" href=\"/api/health/csv\">Export CSV</a></div><div class=\"kpi-grid\" style=\"margin-bottom:14px\"><div class=\"kpi\"><b>${st.total_renders}</b><span>Renders</span></div><div class=\"kpi\"><b>${st.unchanged_skips}</b><span>Skips</span></div><div class=\"kpi\"><b style=\"color:var(--green)\">v${st.ota_version}</b><span>OTA Ready</span></div><div class=\"kpi\"><b>11 MB</b><span>Server RAM</span></div></div><table><tr><th>Kind</th><th>Message</th></tr>")
-        for i in 0u64..st.health_log.len() {
-            let ev = st.health_log[i]
-            b.push_str("<tr><td><span class=\"pill\">${ev.kind}</span></td><td>${ev.message}</td></tr>")
-        }
-        b.push_str("</table></div>")
-        return studio_shell_html("/health", "Health", b.to_str() ?? "", st)
-    }
-    if route == "/recharge" {
-        let empty_r: [ScheduleRule] = []
-        let empty_p: [PowerProfile] = []
-        let pwr = estimate_battery_7day(st.global_power, 80u32, empty_r, empty_p)
-        return studio_shell_html("/recharge", "Recharge Planner", "<div class=\"card\"><h2>7-Day Physics Battery Estimator</h2><div class=\"kpi-grid\" style=\"margin:14px 0\"><div class=\"kpi\"><b style=\"color:var(--green)\">${pwr.full_charge_days.to_u32()}d</b><span>Full Charge</span></div><div class=\"kpi\"><b>${pwr.remaining_days.to_u32()}d</b><span>Remaining (80%)</span></div><div class=\"kpi\"><b>${pwr.wakes_per_day.to_u32()}</b><span>Wakes / Day</span></div><div class=\"kpi\"><b style=\"color:var(--accent)\">${pwr.savings_pct.to_u32()}%</b><span>Savings</span></div></div><a class=\"btn\" href=\"/api/recharge/reminder.ics\">Download .ics Reminder</a></div>", st)
-    }
-    if route == "/timeline" {
-        return studio_shell_html("/timeline", "Timeline", "<div class=\"card\"><h2>Year Display Timeline</h2><p class=\"muted\">Real migrated history from <code>data/year-timeline.json</code></p><div id=\"tl\" style=\"margin-top:12px\">Loading...</div></div><script>fetch('/api/timeline').then(r=>r.json()).then(d=>{const es=Array.isArray(d.entries)?d.entries:(Array.isArray(d)?d:[]);const cnt={};es.forEach(e=>{if(e&&e.pluginId)cnt[e.pluginId]=(cnt[e.pluginId]||0)+1;});const top=Object.entries(cnt).sort((a,b)=>b[1]-a[1]).slice(0,12);const mx=top[0]?top[0][1]:1;document.getElementById('tl').innerHTML='<p class=\"muted\">Total logged displays: <b>'+es.length+'</b></p>'+top.map(([id,n])=>'<div style=\"margin:8px 0\"><div style=\"display:flex;justify-content:space-between;font-size:13px\"><b>'+id+'</b><span class=\"mono\">'+n+'x</span></div><div style=\"height:10px;background:var(--card2);border-radius:99px;overflow:hidden;margin-top:4px\"><div style=\"width:'+Math.round(n*100/mx)+'%;height:100%;background:linear-gradient(90deg,var(--accent),#54dea0)\"></div></div></div>').join('');});</script>", st)
-    }
-    if route == "/backup" {
-        return studio_shell_html("/backup", "Backup & Restore", "<div class=\"card\"><h2>Backup &amp; Restore</h2><p class=\"muted\">BloodInk keeps your migrated legacy <code>data/state.json</code> safe and saves runtime state to <code>data/bloodink-state.json</code>.</p><a class=\"btn\" href=\"/api/backup/export\" download=\"bloodink-backup.json\">Download JSON Backup</a></div>", st)
-    }
-    if route == "/settings" {
-        return studio_shell_html("/settings", "Settings", "<div class=\"card\"><h2>Settings</h2><div class=\"kpi-grid\" style=\"margin:14px 0\"><div class=\"kpi\"><b>${st.global_power.sleep_seconds}s</b><span>Sleep Interval</span></div><div class=\"kpi\"><b>${st.live_sync_mode}</b><span>Live Sync</span></div><div class=\"kpi\"><b style=\"color:var(--green)\">v${st.ota_version}</b><span>OTA Staged</span></div></div><div style=\"display:flex;gap:8px;flex-wrap:wrap\"><button class=\"btn\" onclick=\"sp(3600)\">1h Battery Saver</button><button class=\"btn sec\" onclick=\"sp(300)\">5m Balanced</button><button class=\"btn sec\" onclick=\"ls()\">Toggle Live Sync (20s)</button></div></div><script>async function sp(s){await fetch('/api/power',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sleepSeconds:s})});location.reload();}async function ls(){await fetch('/api/power',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({liveSyncMode:${if st.live_sync_mode { "false" } else { "true" }}})});location.reload();}</script>", st)
-    }
-    studio_shell_html(route, route, "<div class=\"card\"><h2>BloodInk ${route}</h2><p class=\"muted\">Pure Blood v${BLOODINK_VERSION}.</p><a class=\"btn\" href=\"/\">Back to Studio</a></div>", st)
+    if route == "/themes" { return page_themes(st) }
+    if route == "/cards" { return page_cards(st) }
+    if route == "/gallery" { return page_gallery(st) }
+    if route == "/done" { return page_done(st) }
+    if route == "/intake" { return page_intake(st) }
+    if route == "/calendar" { return page_calendar(st) }
+    if route == "/profiles" { return page_profiles(st) }
+    if route == "/sketch" { return page_sketch(st) }
+    if route == "/timeline" { return page_timeline(st) }
+    if route == "/health" { return page_health(st) }
+    if route == "/recharge" { return page_recharge(st) }
+    if route == "/inspiration" { return page_inspiration(st) }
+    if route == "/saved" { return page_saved(st) }
+    if route == "/backup" { return page_backup(st) }
+    if route == "/settings" { return page_settings(st) }
+    bui_shell(route, route, "<div class=\"card\"><h2>${b_esc(route)}</h2><p class=\"muted\">Not found in BloodUI router.</p><a class=\"btn\" href=\"/\">Back to Studio</a></div>", st)
 }

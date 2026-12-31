@@ -218,6 +218,91 @@ pub fn handle_http_request(mut st: AppState, fd: std.os.Fd, raw: str) needs { st
         http_json(fd, "200 OK", build_status_json(st))
         return
     }
+    if path == "/api/pulse" {
+        let now_s = std.sys.Clock.now() / 1000000000u64
+        let uptime_s = if st.boot_ts > 0u64 && now_s >= st.boot_ts { now_s - st.boot_ts } else { 0u64 }
+        let last_us: u64 = 0u64
+        let inkd_len: u64 = 0u64
+        let cache_bytes: u64 = 0u64
+        for i in 0u64..st.frame_cache.len() {
+            cache_bytes = cache_bytes + st.frame_cache[i].inkd_bytes.len() + st.frame_cache[i].preview_png.len() + st.frame_cache[i].raw_png.len()
+            if st.frame_cache[i].plugin_id == st.active_plugin_id {
+                last_us = st.frame_cache[i].elapsed_us
+                inkd_len = st.frame_cache[i].inkd_bytes.len()
+            }
+        }
+        let avg_us = if st.total_renders > 0u64 { st.render_us_total / st.total_renders } else { 0u64 }
+        let batt_pct: u32 = if st.devices.len() > 0u64 { st.devices[0u64].battery_pct } else { 80u32 }
+        let batt_mv: i32 = if st.devices.len() > 0u64 { st.devices[0u64].battery_mv } else { 4022i32 }
+        let rssi: i32 = if st.devices.len() > 0u64 { st.devices[0u64].rssi } else { -55i32 }
+        let fw = if st.devices.len() > 0u64 { st.devices[0u64].firmware.clone() } else { "" }
+        http_json(fd, "200 OK", "{\"ok\":true,\"uptimeSec\":${uptime_s},\"lastUs\":${last_us},\"avgUs\":${avg_us},\"inkdBytes\":${inkd_len},\"cacheBytes\":${cache_bytes},\"totalRenders\":${st.total_renders},\"unchangedSkips\":${st.unchanged_skips},\"activePluginId\":\"${st.active_plugin_id}\",\"activePlaylistId\":\"${st.active_playlist_id}\",\"tempC\":${st.live.temp_c},\"windMs\":${st.live.wind_ms},\"weatherLive\":${if st.live.weather_live { "true" } else { "false" }},\"newsLive\":${if st.live.news_live { "true" } else { "false" }},\"otaVersion\":\"${st.ota_version}\",\"batteryPct\":${batt_pct},\"batteryMv\":${batt_mv},\"rssi\":${rssi},\"deviceFirmware\":\"${fw}\",\"deviceCount\":${st.devices.len()},\"time\":\"${format_hhmm(st.live.hour * 60u32 + st.live.minute)}\"}")
+        return
+    }
+    if path == "/api/theme" && method == "GET" {
+        let presets = bui_theme_presets()
+        let b = std.bytes.Bytes.with_capacity(2048u64)
+        b.push_str("{\"ok\":true,\"theme\":${theme_to_json(st.ui_theme)},\"presets\":[")
+        for i in 0u64..presets.len() {
+            if i > 0u64 { b.push_byte(44u8) }
+            b.push_str(theme_to_json(presets[i]))
+        }
+        b.push_str("]}")
+        http_json(fd, "200 OK", b.to_str() ?? "{}")
+        return
+    }
+    if path == "/api/theme" && (method == "POST" || method == "PUT") {
+        let ok = apply_theme_json_patch(body, mut st.ui_theme)
+        if ok {
+            st.theme = if st.ui_theme.is_light { "light" } else { "dark" }
+            let _sv = save_user_theme(st.data_dir, st.ui_theme)
+            let _st = save_state_snapshot(st)
+            // Clear stale frame cache and immediately re-render active plugin with new BloodUI EpTheme!
+            st.frame_cache.clear()
+            st.pending_activation = true
+            let _rr = render_and_cache_plugin(mut st, st.active_plugin_id, INKD_REFRESH_AUTO)
+            add_health_event(mut st, "theme", "Applied BloodUI theme '${st.ui_theme.name}' (epPolarity=${st.ui_theme.ep_polarity})")
+            http_json(fd, "200 OK", "{\"ok\":true,\"theme\":${theme_to_json(st.ui_theme)}}")
+            return
+        }
+        http_json(fd, "400 Bad Request", "{\"ok\":false,\"error\":\"invalid_theme_json\"}")
+        return
+    }
+    if path == "/api/inspiration" {
+        let ins_opt: Option<str> = try { .Some(std.sys.Fs.read_text("${st.data_dir}/inspiration-pins.json")?) } catch { _ => .None }
+        http_json(fd, "200 OK", ins_opt ?? "{\"pins\":[]}")
+        return
+    }
+    if path == "/api/saved" && method == "GET" {
+        let b = std.bytes.Bytes.with_capacity(512u64)
+        b.push_str("{\"ok\":true,\"saved\":[")
+        for i in 0u64..st.saved_plugins.len() {
+            if i > 0u64 { b.push_byte(44u8) }
+            j_esc(mut b, st.saved_plugins[i])
+        }
+        b.push_str("]}")
+        http_json(fd, "200 OK", b.to_str() ?? "{}")
+        return
+    }
+    if path == "/api/saved/toggle" && method == "POST" {
+        let parsed: Option<std.json.Value> = try { .Some(std.json.decode<std.json.Value>(body)?) } catch { _ => .None }
+        if parsed is .Some(doc) {
+            let pid = jv_str(doc, "id") ?? ""
+            if pid.len() > 0u64 {
+                let removed = false
+                let next_v = Vec.new<str>()
+                for i in 0u64..st.saved_plugins.len() {
+                    if st.saved_plugins[i] == pid { removed = true } else { next_v.push(st.saved_plugins[i].clone()) }
+                }
+                if !removed { next_v.push(pid.clone()) }
+                st.saved_plugins = next_v
+                http_json(fd, "200 OK", "{\"ok\":true,\"saved\":${if !removed { "true" } else { "false" }},\"count\":${st.saved_plugins.len()}}")
+                return
+            }
+        }
+        http_json(fd, "400 Bad Request", "{\"ok\":false,\"error\":\"id_required\"}")
+        return
+    }
     if path == "/api/firmware" {
         http_json(fd, "200 OK", firmware_comparison_json())
         return
@@ -319,6 +404,47 @@ pub fn handle_http_request(mut st: AppState, fd: std.os.Fd, raw: str) needs { st
         http_json(fd, "404 Not Found", "{\"ok\":false,\"error\":\"playlist_not_found\"}")
         return
     }
+    if path.starts_with("/api/playlists/") && path.ends_with("/toggle-item") && method == "POST" {
+        let pid = path[15u64..(path.len() - 12u64)].clone()
+        let parsed: Option<std.json.Value> = try { .Some(std.json.decode<std.json.Value>(body)?) } catch { _ => .None }
+        if parsed is .Some(doc) {
+            let plugin_id = jv_str(doc, "pluginId") ?? ""
+            if find_playlist_idx(st, pid) is .Some(pi) && plugin_id.len() > 0u64 {
+                let removed = false
+                let next_items = Vec.new<str>()
+                for j in 0u64..st.playlists[pi].items.len() {
+                    if st.playlists[pi].items[j] == plugin_id { removed = true }
+                    else { next_items.push(st.playlists[pi].items[j].clone()) }
+                }
+                if !removed { next_items.push(plugin_id.clone()) }
+                st.playlists[pi].items = next_items
+                let _sv = save_state_snapshot(st)
+                http_json(fd, "200 OK", "{\"ok\":true,\"added\":${if !removed { "true" } else { "false" }},\"count\":${st.playlists[pi].items.len()}}")
+                return
+            }
+        }
+        http_json(fd, "400 Bad Request", "{\"ok\":false,\"error\":\"bad_playlist_toggle\"}")
+        return
+    }
+    if path.starts_with("/api/playlists/") && method == "DELETE" {
+        let pid = path[15u64..path.len()].clone()
+        if st.playlists.len() > 1u64 {
+            let next_p = Vec.new<PlaylistDef>()
+            let removed = false
+            for i in 0u64..st.playlists.len() {
+                if st.playlists[i].id == pid { removed = true } else { next_p.push(st.playlists[i].clone()) }
+            }
+            if removed {
+                st.playlists = next_p
+                if st.active_playlist_id == pid { st.active_playlist_id = st.playlists[0u64].id.clone() }
+                let _sv = save_state_snapshot(st)
+                http_json(fd, "200 OK", "{\"ok\":true,\"deleted\":\"${pid}\"}")
+                return
+            }
+        }
+        http_json(fd, "400 Bad Request", "{\"ok\":false,\"error\":\"cannot_delete_playlist\"}")
+        return
+    }
     if path.starts_with("/api/plugins/") && path.ends_with("/peek") && method == "POST" {
         let pid = path[13u64..(path.len() - 5u64)].clone()
         if find_plugin_manifest(pid) is .Some(_) {
@@ -390,6 +516,50 @@ pub fn handle_http_request(mut st: AppState, fd: std.os.Fd, raw: str) needs { st
         st.schedule_enabled = !st.schedule_enabled
         let _sv = save_state_snapshot(st)
         http_json(fd, "200 OK", "{\"ok\":true,\"enabled\":${if st.schedule_enabled { "true" } else { "false" }}}")
+        return
+    }
+    if path == "/api/schedules" && method == "POST" {
+        let parsed: Option<std.json.Value> = try { .Some(std.json.decode<std.json.Value>(body)?) } catch { _ => .None }
+        if parsed is .Some(doc) {
+            let lbl = (jv_str(doc, "label") ?? "New Booking").trim()
+            let pl = jv_str(doc, "playlistId") ?? st.active_playlist_id.clone()
+            let st_s = jv_str(doc, "startTime") ?? "08:00"
+            let en_s = jv_str(doc, "endTime") ?? "12:00"
+            let uw = jv_bool(doc, "useWeekdays") ?? false
+            let sm = parse_hhmm(st_s) ?? 480u32
+            let em = parse_hhmm(en_s) ?? 720u32
+            let sid = "sch-${st.next_id}"
+            st.next_id = st.next_id + 1u64
+            let w_mask: u8 = if uw { 0x3Eu8 } else { 0x7Fu8 }
+            st.schedules.push(ScheduleRule {
+                id: sid.clone(), playlist_id: pl, label: lbl,
+                rule_type: if uw { "weekly" } else { "daily" },
+                use_time: true, use_weekdays: uw, use_month_days: false, use_year_range: false,
+                start_min: sm, end_min: em,
+                weekday_mask: w_mask, month_day_mask: 0x7FFFFFFFu32,
+                start_month: 1u32, start_day: 1u32, end_month: 12u32, end_day: 31u32,
+            })
+            let _sv = save_state_snapshot(st)
+            http_json(fd, "200 OK", "{\"ok\":true,\"id\":\"${sid}\"}")
+            return
+        }
+        http_json(fd, "400 Bad Request", "{\"ok\":false,\"error\":\"invalid_schedule\"}")
+        return
+    }
+    if path.starts_with("/api/schedules/") && method == "DELETE" {
+        let sid = path[15u64..path.len()].clone()
+        let next_s = Vec.new<ScheduleRule>()
+        let removed = false
+        for i in 0u64..st.schedules.len() {
+            if st.schedules[i].id == sid { removed = true } else { next_s.push(st.schedules[i].clone()) }
+        }
+        if removed {
+            st.schedules = next_s
+            let _sv = save_state_snapshot(st)
+            http_json(fd, "200 OK", "{\"ok\":true,\"deleted\":\"${sid}\"}")
+            return
+        }
+        http_json(fd, "404 Not Found", "{\"ok\":false,\"error\":\"schedule_not_found\"}")
         return
     }
     if path == "/api/profiles" && method == "GET" {
@@ -539,6 +709,18 @@ pub fn handle_http_request(mut st: AppState, fd: std.os.Fd, raw: str) needs { st
         http_json(fd, "404 Not Found", "{\"ok\":false,\"error\":\"plugin_not_found\"}")
         return
     }
+    if path.starts_with("/api/plugins/") && path.ends_with("/meta") && method == "GET" {
+        let pid = path[13u64..(path.len() - 5u64)].clone()
+        if ensure_plugin_rendered(mut st, pid) {
+            if find_cached_frame_idx(st, pid) is .Some(ci) {
+                let cf = st.frame_cache[ci]
+                http_json(fd, "200 OK", "{\"ok\":true,\"pluginId\":\"${pid}\",\"bpp\":${cf.bpp},\"profile\":\"${cf.profile}\",\"algorithm\":\"${cf.algorithm}\",\"confidence\":${cf.confidence},\"elapsedUs\":${cf.elapsed_us},\"blackPct\":${cf.black_pct},\"inkdBytes\":${cf.inkd_bytes.len()},\"crc32\":${cf.crc32},\"hash\":\"${cf.hash_hex}\"}")
+                return
+            }
+        }
+        http_json(fd, "404 Not Found", "{\"ok\":false,\"error\":\"plugin_not_found\"}")
+        return
+    }
     if path.starts_with("/api/plugins/") && path.ends_with("/render") && method == "POST" {
         let pid = path[13u64..(path.len() - 7u64)].clone()
         if render_and_cache_plugin(mut st, pid, INKD_REFRESH_AUTO) {
@@ -580,9 +762,27 @@ pub fn handle_http_request(mut st: AppState, fd: std.os.Fd, raw: str) needs { st
         return
     }
     if path == "/api/recharge/reminder.ics" {
-        let ics = build_recharge_ics("BloodInk-OG", 42u32, 80u32)
+        let batt: u32 = if st.devices.len() > 0u64 { st.devices[0u64].battery_pct } else { 80u32 }
+        let empty_r: [ScheduleRule] = []
+        let empty_p: [PowerProfile] = []
+        let pwr = estimate_battery_7day(st.global_power, batt, empty_r, empty_p)
+        let rem_d = std.num.max(1u32, pwr.remaining_days.to_u32())
+        let ics = build_recharge_ics("BloodInk-OG", rem_d, batt)
         let bytes: [u8] = ics
         http_send(fd, "200 OK", "text/calendar; charset=utf-8", bytes)
+        return
+    }
+    if path.starts_with("/api/done/") && method == "DELETE" {
+        let id_s = path[10u64..path.len()].clone()
+        let del_id = try { std.num.parse_u64(id_s)? } catch { _ => 0u64 }
+        let next_d = Vec.new<DoneItem>()
+        for i in 0u64..st.done_items.len() {
+            if st.done_items[i].id != del_id { next_d.push(st.done_items[i].clone()) }
+        }
+        st.done_items = next_d
+        persist_done_log(st)
+        let _r = render_and_cache_plugin(mut st, "daily-done-log", INKD_REFRESH_AUTO)
+        http_json(fd, "200 OK", "{\"ok\":true,\"count\":${st.done_items.len()}}")
         return
     }
     if path == "/api/done" && method == "POST" {
@@ -622,15 +822,23 @@ pub fn handle_http_request(mut st: AppState, fd: std.os.Fd, raw: str) needs { st
         return
     }
     if path == "/api/cards/open-pack" && method == "POST" {
-        st.card_packs_opened = st.card_packs_opened + 1u32
+        let res = open_real_weather_pack(mut st)
         let _r = render_and_cache_plugin(mut st, "acrylic-weather-cards", INKD_REFRESH_AUTO)
-        http_json(fd, "200 OK", "{\"ok\":true,\"packsOpened\":${st.card_packs_opened}}")
+        http_json(fd, "200 OK", res)
         return
     }
     if path == "/api/settings" && method == "PUT" {
         let parsed_s: Option<std.json.Value> = try { .Some(std.json.decode<std.json.Value>(body)?) } catch { _ => .None }
         if parsed_s is .Some(doc) {
-            if jv_str(doc, "theme") is .Some(t) { st.theme = if t == "light" { "light" } else { "dark" } }
+            if jv_str(doc, "theme") is .Some(t) {
+                st.theme = if t == "light" { "light" } else { "dark" }
+                if t == "light" {
+                    if find_theme_preset("nordic-paper") is .Some(p) { st.ui_theme = p }
+                } else {
+                    if find_theme_preset("plum-orchid") is .Some(p) { st.ui_theme = p }
+                }
+                let _st = save_user_theme(st.data_dir, st.ui_theme)
+            }
             if jv_str(doc, "language") is .Some(l) { st.language = if l == "da" { "da" } else { "en" } }
         }
         let _sv = save_state_snapshot(st)
@@ -645,6 +853,9 @@ pub fn handle_http_request(mut st: AppState, fd: std.os.Fd, raw: str) needs { st
 pub fn run_http_server(port: u16, data_dir: str) -> u8 needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let url = "http://192.168.8.40:${port}"
     let st = make_app_state(data_dir, url)
+    st.boot_ts = std.sys.Clock.now() / 1000000000u64
+    st.ui_theme = load_user_theme(data_dir)
+    st.theme = if st.ui_theme.is_light { "light" } else { "dark" }
     // Hydrate ALL real legacy data + fetch live Open-Meteo weather & Din Avis Favrskov headlines!
     hydrate_all_live_and_legacy(mut st, true)
     add_health_event(mut st, "migrate", "Loaded ${st.playlists.len()} playlists, ${st.live.morning_total} phrases, ${st.done_items.len()} done, ${st.intake_boxes.len()} intake boxes, ${st.live.news_items.len()} news, ${st.live.weather_cards.len()} cards")
@@ -679,7 +890,24 @@ pub fn run_http_server(port: u16, data_dir: str) -> u8 needs { std.os.Libc, std.
         let .Some(conn) = client_opt else { continue }
         let n = try { std.os.recv(conn, mut rx)? } catch { _ => 0u64 }
         if n > 0u64 {
-            let raw = std.text.from_utf8_slice(rx.view_of()[0u64..n]) ?? ""
+            let acc = std.bytes.Bytes.with_capacity(n + 4096u64)
+            for bi in 0u64..n { acc.push_byte(rx[bi]) }
+            let cur_s = acc.to_str() ?? ""
+            let he_opt: Option<u64> = try { .Some(cur_s.find("\r\n\r\n")?) } catch { _ => .None }
+            if he_opt is .Some(he) {
+                let cl_s = handle_header_value(cur_s, "Content-Length")
+                let cl_s2 = if cl_s.len() > 0u64 { cl_s } else { handle_header_value(cur_s, "content-length") }
+                let need = if cl_s2.len() > 0u64 { try { std.num.parse_u64(cl_s2)? } catch { _ => 0u64 } } else { 0u64 }
+                let total_want = he + 4u64 + need
+                let tries: u32 = 0u32
+                while acc.len() < total_want && tries < 8u32 {
+                    tries = tries + 1u32
+                    let m = try { std.os.recv(conn, mut rx)? } catch { _ => 0u64 }
+                    if m == 0u64 { break }
+                    for bi in 0u64..m { acc.push_byte(rx[bi]) }
+                }
+            }
+            let raw = acc.to_str() ?? ""
             handle_http_request(mut st, conn, raw)
         }
         let _sh = try { std.os.shutdown_write(conn)? } catch { _ => () }

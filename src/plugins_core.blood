@@ -42,6 +42,7 @@ pub struct PluginRenderCtx {
     weather_live: bool
     hour: u32
     minute: u32
+    ep_theme: EpTheme
 }
 
 pub fn default_render_ctx(plugin_id: str) -> PluginRenderCtx {
@@ -71,6 +72,7 @@ pub fn default_render_ctx(plugin_id: str) -> PluginRenderCtx {
         weather_live: false,
         hour: 11u32,
         minute: 35u32,
+        ep_theme: bui_ep_theme(default_user_theme()),
     }
 }
 
@@ -136,6 +138,8 @@ pub fn render_plugin_frame(
     let manifest_opt = find_plugin_manifest(ctx.plugin_id)
     let .Some(m) = manifest_opt else { return .None }
     if !render_plugin_canvas(ctx, mut c) { return .None }
+    // Universal BloodUI theme pass: applies polarity inversion, border weight & radius tokens to ALL 17 plugins!
+    bui_ep_apply_theme(mut c, ctx.ep_theme)
     let (enc, rep) = encode_gray_adaptive(c.px.view_of(), m.profile_hint, refresh_hint, 0u8, mut scratch)
     .Some((enc, rep))
 }

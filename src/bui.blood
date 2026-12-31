@@ -1,0 +1,827 @@
+namespace bloodink
+
+// ============================================================================
+// BloodUI (bui.blood) — Pure .blood Declarative HTML/CSS/Reactive-JS Engine
+// Zero external HTML, CSS, or JS files on disk. Zero string-escape bugs.
+// Provides:
+//   1. Typed DOM AST builders with automatic HTML & attribute escaping
+//   2. Typed Design-Token Theme Engine (8 presets + persistent custom forge)
+//   3. Responsive Glass/Obsidian CSS Compiler driven by BTheme tokens
+//   4. BloodScript Reactive Micro-Runtime (Ctrl+K Command Palette, Live Pulse,
+//      Toasts, Split-Screen Raw/E-Ink Compare, 3D Foil Tilt, Custom PIN Modal)
+// ============================================================================
+
+pub struct BTheme {
+    preset_id: str
+    name: str
+    bg: str
+    bg2: str
+    card: str
+    card2: str
+    ink: str
+    muted: str
+    border: str
+    accent: str
+    accent2: str
+    amber: str
+    accent_ink: str
+    is_light: bool
+    radius_px: u32
+    glow_pct: u32
+    blur_px: u32
+    density: str     // "cozy" | "compact" | "airy"
+    font_mode: str   // "sans" | "serif" | "mono"
+    mesh_on: bool
+    ep_polarity: str // "light" | "dark" | "auto"
+}
+
+pub struct EpTheme {
+    paper: u8
+    surface: u8
+    ink: u8
+    muted: u8
+    border: u8
+    shadow_off: i64
+    pad: i64
+    gap: i64
+    header_h: i64
+    title_scale: i64
+    invert: bool
+    compact_frame: bool
+    radius_px: u32
+}
+
+pub fn bui_ep_theme(t: BTheme) -> EpTheme {
+    let inv = if t.ep_polarity == "dark" { true } else if t.ep_polarity == "light" { false } else { !t.is_light }
+    let pad: i64 = if t.density == "compact" { 14i64 } else if t.density == "airy" { 30i64 } else { 22i64 }
+    let gap: i64 = if t.density == "compact" { 8i64 } else if t.density == "airy" { 18i64 } else { 12i64 }
+    let hh: i64 = if t.density == "compact" { 42i64 } else if t.density == "airy" { 58i64 } else { 50i64 }
+    let sh: i64 = if t.glow_pct == 0u32 { 0i64 } else if t.glow_pct >= 65u32 { 5i64 } else { 3i64 }
+    EpTheme {
+        paper: if inv { 16u8 } else { 244u8 },
+        surface: if inv { 34u8 } else { 252u8 },
+        ink: if inv { 242u8 } else { 18u8 },
+        muted: if inv { 168u8 } else { 92u8 },
+        border: if inv { 216u8 } else { 24u8 },
+        shadow_off: sh,
+        pad,
+        gap,
+        header_h: hh,
+        title_scale: if t.density == "compact" { 1i64 } else { 2i64 },
+        invert: inv,
+        compact_frame: t.density == "compact",
+        radius_px: t.radius_px,
+    }
+}
+
+// Declarative BloodUI E-Paper Layout Primitives (800x480 Canvas)
+pub fn bui_ep_bg(mut c: Canvas, et: EpTheme) {
+    canvas_clear(mut c, et.paper)
+}
+
+pub fn bui_ep_card(mut c: Canvas, x: i64, y: i64, w: i64, h: i64, et: EpTheme) {
+    draw_card(mut c, x, y, w, h, et.surface, et.border, et.shadow_off)
+}
+
+pub fn bui_ep_header(mut c: Canvas, title: str, right_tag: str, et: EpTheme) {
+    fill_rect(mut c, 0i64, 0i64, DISPLAY_WIDTH.to_i64(), et.header_h, et.ink)
+    let ty = (et.header_h - (if et.title_scale == 2i64 { 14i64 } else { 7i64 })) / 2i64
+    draw_text_bold(mut c, et.pad, ty, title, et.title_scale, et.paper)
+    if right_tag.len() > 0u64 {
+        let rx = DISPLAY_WIDTH.to_i64() - et.pad - right_tag.len().to_i64() * 6i64
+        draw_text(mut c, rx, (et.header_h - 7i64) / 2i64, right_tag, 1i64, et.surface)
+    }
+}
+
+pub fn bui_ep_kpi(mut c: Canvas, x: i64, y: i64, w: i64, h: i64, val: str, lbl: str, et: EpTheme) {
+    bui_ep_card(mut c, x, y, w, h, et)
+    draw_text_bold(mut c, x + 12i64, y + 12i64, val, 3i64, et.ink)
+    draw_text(mut c, x + 12i64, y + h - 18i64, lbl, 1i64, et.muted)
+}
+
+pub fn bui_ep_bar(mut c: Canvas, x: i64, y: i64, w: i64, h: i64, pct: u32, et: EpTheme) {
+    let cl = std.num.clamp(pct, 0u32, 100u32)
+    fill_rect(mut c, x, y, w, h, et.surface)
+    stroke_rect(mut c, x, y, w, h, 2i64, et.border)
+    let fw = (w - 4i64) * cl.to_i64() / 100i64
+    if fw > 0i64 { fill_rect(mut c, x + 2i64, y + 2i64, fw, h - 4i64, et.ink) }
+}
+
+pub fn bui_ep_footer(mut c: Canvas, left: str, right: str, et: EpTheme) {
+    let fy = DISPLAY_HEIGHT.to_i64() - 22i64
+    fill_rect(mut c, 0i64, fy, DISPLAY_WIDTH.to_i64(), 22i64, et.paper)
+    fill_rect(mut c, 0i64, fy, DISPLAY_WIDTH.to_i64(), 2i64, et.border)
+    draw_text(mut c, et.pad, fy + 8i64, left, 1i64, et.muted)
+    let rx = DISPLAY_WIDTH.to_i64() - et.pad - right.len().to_i64() * 6i64
+    draw_text(mut c, rx, fy + 8i64, right, 1i64, et.ink)
+}
+
+// Universal BloodUI theme pass applied across all 17 e-ink plugin frames
+pub fn bui_ep_apply_theme(mut c: Canvas, et: EpTheme) {
+    if et.invert {
+        for i in 0u64..c.px.len() {
+            c.px[i] = 255u8 - c.px[i]
+        }
+    }
+    let bw: i64 = if et.compact_frame { 4i64 } else { 2i64 }
+    if et.shadow_off > 0i64 || et.compact_frame {
+        stroke_rect(mut c, 0i64, 0i64, DISPLAY_WIDTH.to_i64(), DISPLAY_HEIGHT.to_i64(), bw, et.border)
+    }
+    if et.radius_px >= 20u32 {
+        // Subtle softened editorial corner pips honoring rounded BloodUI theme
+        let cr = et.paper
+        set_px(mut c, 0i64, 0i64, cr); set_px(mut c, 1i64, 0i64, cr); set_px(mut c, 0i64, 1i64, cr)
+        set_px(mut c, 799i64, 0i64, cr); set_px(mut c, 798i64, 0i64, cr); set_px(mut c, 799i64, 1i64, cr)
+        set_px(mut c, 0i64, 479i64, cr); set_px(mut c, 1i64, 479i64, cr); set_px(mut c, 0i64, 478i64, cr)
+        set_px(mut c, 799i64, 479i64, cr); set_px(mut c, 798i64, 479i64, cr); set_px(mut c, 799i64, 478i64, cr)
+    }
+}
+
+pub fn default_user_theme() -> BTheme {
+    // User's migrated obsidian-plum + orchid custom theme ("my theme")
+    BTheme {
+        preset_id: "plum-orchid",
+        name: "My Theme (Plum Orchid)",
+        bg: "#100b13",
+        bg2: "#2b1636",
+        card: "#201627",
+        card2: "#2c1e36",
+        ink: "#f2eff7",
+        muted: "#b0a2bc",
+        border: "#433152",
+        accent: "#ef7be7",
+        accent2: "#54dea0",
+        amber: "#f5b53d",
+        accent_ink: "#140e18",
+        is_light: false,
+        radius_px: 16u32,
+        glow_pct: 68u32,
+        blur_px: 14u32,
+        density: "cozy",
+        font_mode: "sans",
+        mesh_on: true,
+        ep_polarity: "light",
+    }
+}
+
+pub fn bui_theme_presets() -> Vec<BTheme> {
+    let v = Vec.with_capacity<BTheme>(8u64)
+    v.push(default_user_theme())
+    v.push(BTheme {
+        preset_id: "midnight-cyan", name: "Midnight Cyan",
+        bg: "#080d18", bg2: "#13294b", card: "#11192c", card2: "#19253f",
+        ink: "#eef4ff", muted: "#93a7c8", border: "#26385a",
+        accent: "#38d9e8", accent2: "#6ee7b7", amber: "#fbbf24", accent_ink: "#061018",
+        is_light: false, radius_px: 16u32, glow_pct: 62u32, blur_px: 14u32,
+        density: "cozy", font_mode: "sans", mesh_on: true, ep_polarity: "light",
+    })
+    v.push(BTheme {
+        preset_id: "obsidian-gold", name: "Obsidian Gold",
+        bg: "#0f0d0a", bg2: "#2c2214", card: "#1c1813", card2: "#272019",
+        ink: "#f7f1e3", muted: "#b7ab94", border: "#453a2a",
+        accent: "#f5b53d", accent2: "#34d399", amber: "#fb923c", accent_ink: "#141008",
+        is_light: false, radius_px: 14u32, glow_pct: 55u32, blur_px: 12u32,
+        density: "cozy", font_mode: "serif", mesh_on: true, ep_polarity: "light",
+    })
+    v.push(BTheme {
+        preset_id: "aurora-glass", name: "Aurora Glass",
+        bg: "#090f14", bg2: "#1b3332", card: "#121f26", card2: "#1a2d36",
+        ink: "#ecfdf5", muted: "#94b8b4", border: "#28464d",
+        accent: "#54dea0", accent2: "#a78bfa", amber: "#fbbf24", accent_ink: "#051a14",
+        is_light: false, radius_px: 20u32, glow_pct: 74u32, blur_px: 18u32,
+        density: "airy", font_mode: "sans", mesh_on: true, ep_polarity: "light",
+    })
+    v.push(BTheme {
+        preset_id: "crimson-noir", name: "Crimson Noir",
+        bg: "#0f090c", bg2: "#31121f", card: "#1e1218", card2: "#2b1a22",
+        ink: "#faf0f3", muted: "#b89ca6", border: "#4b2b39",
+        accent: "#fb4b7f", accent2: "#38d9e8", amber: "#f5c451", accent_ink: "#19060d",
+        is_light: false, radius_px: 14u32, glow_pct: 70u32, blur_px: 14u32,
+        density: "cozy", font_mode: "sans", mesh_on: true, ep_polarity: "dark",
+    })
+    v.push(BTheme {
+        preset_id: "cyber-mono", name: "Blood Terminal",
+        bg: "#070b0a", bg2: "#122620", card: "#0e1614", card2: "#15211e",
+        ink: "#dffcf1", muted: "#7fa89a", border: "#234238",
+        accent: "#00f59b", accent2: "#38bdf8", amber: "#facc15", accent_ink: "#04140d",
+        is_light: false, radius_px: 8u32, glow_pct: 58u32, blur_px: 8u32,
+        density: "compact", font_mode: "mono", mesh_on: true, ep_polarity: "dark",
+    })
+    v.push(BTheme {
+        preset_id: "nordic-paper", name: "Nordic Paper",
+        bg: "#f2efe9", bg2: "#e6dff0", card: "#ffffff", card2: "#f7f5f0",
+        ink: "#16131c", muted: "#625b6e", border: "#d6d0dc",
+        accent: "#a21caf", accent2: "#059669", amber: "#d97706", accent_ink: "#ffffff",
+        is_light: true, radius_px: 16u32, glow_pct: 18u32, blur_px: 12u32,
+        density: "cozy", font_mode: "sans", mesh_on: true, ep_polarity: "light",
+    })
+    v.push(BTheme {
+        preset_id: "eink-studio", name: "E-Ink High Contrast",
+        bg: "#f4f3ee", bg2: "#ebe9e2", card: "#ffffff", card2: "#efede6",
+        ink: "#111111", muted: "#52524e", border: "#c5c3ba",
+        accent: "#111111", accent2: "#3f3f3c", amber: "#b45309", accent_ink: "#f4f3ee",
+        is_light: true, radius_px: 6u32, glow_pct: 0u32, blur_px: 0u32,
+        density: "compact", font_mode: "mono", mesh_on: false, ep_polarity: "light",
+    })
+    v
+}
+
+pub fn find_theme_preset(id: str) -> Option<BTheme> {
+    let presets = bui_theme_presets()
+    for i in 0u64..presets.len() {
+        if presets[i].preset_id == id { return .Some(presets[i].clone()) }
+    }
+    .None
+}
+
+pub fn theme_to_json(t: BTheme) -> str {
+    let b = std.bytes.Bytes.with_capacity(512u64)
+    b.push_str("{\"presetId\":")
+    j_esc(mut b, t.preset_id)
+    b.push_str(",\"name\":")
+    j_esc(mut b, t.name)
+    b.push_str(",\"bg\":")
+    j_esc(mut b, t.bg)
+    b.push_str(",\"bg2\":")
+    j_esc(mut b, t.bg2)
+    b.push_str(",\"card\":")
+    j_esc(mut b, t.card)
+    b.push_str(",\"card2\":")
+    j_esc(mut b, t.card2)
+    b.push_str(",\"ink\":")
+    j_esc(mut b, t.ink)
+    b.push_str(",\"muted\":")
+    j_esc(mut b, t.muted)
+    b.push_str(",\"border\":")
+    j_esc(mut b, t.border)
+    b.push_str(",\"accent\":")
+    j_esc(mut b, t.accent)
+    b.push_str(",\"accent2\":")
+    j_esc(mut b, t.accent2)
+    b.push_str(",\"amber\":")
+    j_esc(mut b, t.amber)
+    b.push_str(",\"accentInk\":")
+    j_esc(mut b, t.accent_ink)
+    b.push_str(",\"isLight\":${if t.is_light { "true" } else { "false" }},\"radiusPx\":${t.radius_px},\"glowPct\":${t.glow_pct},\"blurPx\":${t.blur_px},\"density\":")
+    j_esc(mut b, t.density)
+    b.push_str(",\"fontMode\":")
+    j_esc(mut b, t.font_mode)
+    b.push_str(",\"meshOn\":${if t.mesh_on { "true" } else { "false" }},\"epPolarity\":")
+    j_esc(mut b, t.ep_polarity)
+    b.push_str("}")
+    b.to_str() ?? "{}"
+}
+
+pub fn apply_theme_json_patch(raw: str, mut t: BTheme) -> bool {
+    let parsed: Option<std.json.Value> = try { .Some(std.json.decode<std.json.Value>(raw)?) } catch { _ => .None }
+    let .Some(doc) = parsed else { return false }
+    if jv_str(doc, "presetId") is .Some(pid) {
+        if find_theme_preset(pid) is .Some(p) {
+            t = p
+        }
+    }
+    if jv_str(doc, "name") is .Some(v) { if v.len() > 0u64 { t.name = v } }
+    if jv_str(doc, "bg") is .Some(v) { if v.starts_with("#") { t.bg = v } }
+    if jv_str(doc, "bg2") is .Some(v) { if v.starts_with("#") { t.bg2 = v } }
+    if jv_str(doc, "card") is .Some(v) { if v.starts_with("#") { t.card = v } }
+    if jv_str(doc, "card2") is .Some(v) { if v.starts_with("#") { t.card2 = v } }
+    if jv_str(doc, "ink") is .Some(v) { if v.starts_with("#") { t.ink = v } }
+    if jv_str(doc, "muted") is .Some(v) { if v.starts_with("#") { t.muted = v } }
+    if jv_str(doc, "border") is .Some(v) { if v.starts_with("#") { t.border = v } }
+    if jv_str(doc, "accent") is .Some(v) { if v.starts_with("#") { t.accent = v } }
+    if jv_str(doc, "accent2") is .Some(v) { if v.starts_with("#") { t.accent2 = v } }
+    if jv_str(doc, "amber") is .Some(v) { if v.starts_with("#") { t.amber = v } }
+    if jv_str(doc, "accentInk") is .Some(v) { if v.starts_with("#") { t.accent_ink = v } }
+    if jv_bool(doc, "isLight") is .Some(v) { t.is_light = v }
+    if jv_u64(doc, "radiusPx") is .Some(v) { t.radius_px = std.num.clamp(v.to_u32(), 4u32, 26u32) }
+    if jv_u64(doc, "glowPct") is .Some(v) { t.glow_pct = std.num.clamp(v.to_u32(), 0u32, 100u32) }
+    if jv_u64(doc, "blurPx") is .Some(v) { t.blur_px = std.num.clamp(v.to_u32(), 0u32, 24u32) }
+    if jv_str(doc, "density") is .Some(v) {
+        if v == "cozy" || v == "compact" || v == "airy" { t.density = v }
+    }
+    if jv_str(doc, "fontMode") is .Some(v) {
+        if v == "sans" || v == "serif" || v == "mono" { t.font_mode = v }
+    }
+    if jv_bool(doc, "meshOn") is .Some(v) { t.mesh_on = v }
+    if jv_str(doc, "epPolarity") is .Some(v) {
+        if v == "light" || v == "dark" || v == "auto" { t.ep_polarity = v }
+    }
+    true
+}
+
+pub fn load_user_theme(data_dir: str) -> BTheme needs { std.sys.Fs } {
+    let t = default_user_theme()
+    let raw_opt: Option<str> = try { .Some(std.sys.Fs.read_text("${data_dir}/bloodink-theme.json")?) } catch { _ => .None }
+    if raw_opt is .Some(raw) {
+        let _ok = apply_theme_json_patch(raw, mut t)
+    }
+    t
+}
+
+pub fn save_user_theme(data_dir: str, t: BTheme) -> bool needs { std.sys.Fs } {
+    let tmp = "${data_dir}/bloodink-theme.json.tmp"
+    let dst = "${data_dir}/bloodink-theme.json"
+    try {
+        std.sys.write_text(tmp, theme_to_json(t))?
+        std.sys.Fs.rename(tmp, dst)?
+        true
+    } catch { _ => false }
+}
+
+// ============================================================================
+// Typed Escape-Safe HTML DSL (eliminates quote/XSS bugs forever!)
+// ============================================================================
+
+pub fn b_esc_into(mut b: std.bytes.Bytes, s: str) {
+    for i in 0u64..s.len() {
+        let c = s.byte(i)
+        if c == 38u8 { b.push_str("&amp;") }
+        else if c == 60u8 { b.push_str("&lt;") }
+        else if c == 62u8 { b.push_str("&gt;") }
+        else if c == 34u8 { b.push_str("&quot;") }
+        else if c == 39u8 { b.push_str("&#39;") }
+        else { b.push_byte(c) }
+    }
+}
+
+pub fn b_esc(s: str) -> str {
+    let b = std.bytes.Bytes.with_capacity(s.len() + 16u64)
+    b_esc_into(mut b, s)
+    b.to_str() ?? ""
+}
+
+pub fn b_pill(label: str, tone: str) -> str {
+    let cls = if tone.len() > 0u64 { "pill ${tone}" } else { "pill" }
+    "<span class=\"${cls}\">${b_esc(label)}</span>"
+}
+
+pub fn b_kpi(val: str, label: str, id_attr: str, color_css: str) -> str {
+    let id_s = if id_attr.len() > 0u64 { " id=\"${b_esc(id_attr)}\"" } else { "" }
+    let st_s = if color_css.len() > 0u64 { " style=\"color:${color_css}\"" } else { "" }
+    "<div class=\"kpi\"><b${id_s}${st_s}>${b_esc(val)}</b><span>${b_esc(label)}</span></div>"
+}
+
+pub fn b_page_head(eyebrow: str, title: str, subtitle: str, actions_html: str) -> str {
+    "<div class=\"page-head\"><div><span class=\"pill accent\">${b_esc(eyebrow)}</span><h1>${b_esc(title)}</h1><p class=\"muted\" style=\"margin:4px 0 0\">${b_esc(subtitle)}</p></div><div class=\"head-actions\">${actions_html}</div></div>"
+}
+
+// ============================================================================
+// BloodUI CSS Compiler (driven by BTheme design tokens)
+// ============================================================================
+
+pub fn bui_compile_css(t: BTheme) -> str {
+    let pad = if t.density == "compact" { "12px" } else if t.density == "airy" { "24px" } else { "18px" }
+    let gap = if t.density == "compact" { "10px" } else if t.density == "airy" { "22px" } else { "16px" }
+    let font = if t.font_mode == "serif" {
+        "Georgia, 'Iowan Old Style', 'Times New Roman', serif"
+    } else if t.font_mode == "mono" {
+        "ui-monospace, SFMono-Regular, 'Cascadia Mono', Consolas, monospace"
+    } else {
+        "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+    }
+    let glow_a = "0.${if t.glow_pct < 10u32 { "0${t.glow_pct}" } else if t.glow_pct >= 100u32 { "99" } else { "${t.glow_pct}" }}"
+    let bg_img = if t.mesh_on {
+        if t.is_light {
+            "radial-gradient(circle at 12% 0%, var(--bg2) 0%, transparent 45%), radial-gradient(circle at 88% 12%, color-mix(in srgb, var(--accent) 12%, transparent) 0%, transparent 40%), linear-gradient(180deg, var(--bg), var(--bg))"
+        } else {
+            "radial-gradient(circle at 15% -5%, var(--bg2) 0%, transparent 50%), radial-gradient(circle at 86% 8%, color-mix(in srgb, var(--accent) 20%, transparent) 0%, transparent 42%), radial-gradient(circle at 50% 100%, color-mix(in srgb, var(--accent2) 10%, transparent) 0%, transparent 50%)"
+        }
+    } else {
+        "none"
+    }
+    let topbar_bg = if t.is_light { "color-mix(in srgb, var(--card) 86%, transparent)" } else { "color-mix(in srgb, var(--bg) 78%, transparent)" }
+
+    let css = """
+:root{
+  --bg:${t.bg};--bg2:${t.bg2};--card:${t.card};--card2:${t.card2};
+  --ink:${t.ink};--muted:${t.muted};--border:${t.border};
+  --accent:${t.accent};--accent2:${t.accent2};--amber:${t.amber};--accent-ink:${t.accent_ink};
+  --r:${t.radius_px}px;--pad:${pad};--gap:${gap};--blur:${t.blur_px}px;--glow-a:${glow_a};
+  --shadow:0 16px 40px rgba(0,0,0,${if t.is_light { "0.08" } else { "0.42" }});
+  --font:${font};
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;min-height:100vh}
+body{
+  background:var(--bg);background-image:${bg_img};background-attachment:fixed;
+  color:var(--ink);font-family:var(--font);line-height:1.45;
+  overflow-x:hidden;transition:background .25s ease,color .2s ease;
+}
+::selection{background:var(--accent);color:var(--accent-ink)}
+::-webkit-scrollbar{width:9px;height:9px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:99px}
+::-webkit-scrollbar-thumb:hover{background:var(--accent)}
+
+/* Sticky Glass Topbar */
+.bi-top{
+  position:sticky;top:0;z-index:50;
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:11px 22px;background:${topbar_bg};
+  backdrop-filter:blur(var(--blur));-webkit-backdrop-filter:blur(var(--blur));
+  border-bottom:1px solid var(--border);
+}
+.bi-brand{display:flex;align-items:center;gap:10px;font-weight:900;font-size:17px;letter-spacing:-0.03em;color:var(--ink);text-decoration:none}
+.bi-orb{width:12px;height:12px;border-radius:99px;background:var(--accent);box-shadow:0 0 calc(18px * var(--glow-a)) var(--accent),0 0 6px var(--accent);animation:orbPulse 2.8s ease-in-out infinite}
+@keyframes orbPulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.18);opacity:.78}}
+.bi-badges{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.bi-top-r{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cmd-trig{
+  display:inline-flex;align-items:center;gap:8px;padding:6px 12px;
+  border-radius:10px;border:1px solid var(--border);background:var(--card2);
+  color:var(--muted);font-size:12.5px;font-weight:700;cursor:pointer;
+  transition:border-color .15s,color .15s,transform .12s;
+}
+.cmd-trig:hover{border-color:var(--accent);color:var(--ink);transform:translateY(-1px)}
+.kbd{font-family:ui-monospace,Consolas,monospace;font-size:10.5px;padding:2px 6px;border-radius:6px;background:var(--bg);border:1px solid var(--border);color:var(--muted)}
+
+/* Nav Rail */
+.bi-nav{
+  display:flex;gap:5px;padding:8px 22px;overflow-x:auto;
+  border-bottom:1px solid var(--border);
+  background:color-mix(in srgb,var(--bg) 52%,transparent);
+  backdrop-filter:blur(calc(var(--blur) * .7));
+}
+.nav-a{
+  color:var(--muted);text-decoration:none;font-size:12.5px;font-weight:750;
+  padding:6px 12px;border-radius:calc(var(--r) * .62);border:1px solid transparent;
+  white-space:nowrap;transition:all .15s ease;display:inline-flex;align-items:center;gap:6px;
+}
+.nav-a:hover{color:var(--ink);background:var(--card2);border-color:var(--border)}
+.nav-a.on{
+  color:var(--accent-ink);background:var(--accent);border-color:var(--accent);
+  box-shadow:0 4px 18px color-mix(in srgb,var(--accent) calc(var(--glow-a) * 55%),transparent);
+}
+
+main{max-width:1320px;margin:0 auto;padding:22px 20px 72px;animation:fadeUp .28s ease}
+@keyframes fadeUp{from{opacity:.01;transform:translateY(8px)}to{opacity:1;transform:none}}
+
+/* Page Header */
+.page-head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:20px}
+.page-head h1{margin:6px 0 0;font-size:28px;font-weight:900;letter-spacing:-0.03em;line-height:1.12}
+.head-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+
+/* Surfaces */
+.card{
+  background:color-mix(in srgb,var(--card) 92%,transparent);
+  backdrop-filter:blur(var(--blur));-webkit-backdrop-filter:blur(var(--blur));
+  border:1px solid var(--border);border-radius:var(--r);
+  padding:var(--pad);box-shadow:var(--shadow);
+  transition:border-color .18s ease,transform .18s ease,box-shadow .18s ease;
+}
+.card.hover:hover{border-color:color-mix(in srgb,var(--accent) 60%,var(--border));transform:translateY(-2px)}
+.card-title{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}
+.card-title h2,.card-title h3{margin:0;letter-spacing:-0.02em}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(275px,1fr));gap:var(--gap)}
+.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:var(--gap)}
+.studio-grid{display:grid;grid-template-columns:1.58fr 1fr;gap:var(--gap);align-items:start}
+
+/* Realistic E-Paper Hardware Bezel */
+.bezel{
+  background:linear-gradient(155deg,color-mix(in srgb,var(--card2) 95%,#fff 6%),color-mix(in srgb,var(--bg) 95%,#000 35%));
+  border:2px solid color-mix(in srgb,var(--border) 100%,#fff 12%);
+  border-radius:calc(var(--r) + 6px);padding:20px;
+  box-shadow:0 24px 60px rgba(0,0,0,.5),0 0 calc(40px * var(--glow-a)) color-mix(in srgb,var(--accent) 18%,transparent);
+}
+.screen-wrap{
+  position:relative;background:#f4f3ee;border:2px solid #0d0a10;
+  border-radius:calc(var(--r) * .6);overflow:hidden;user-select:none;
+  box-shadow:inset 0 0 0 1px rgba(0,0,0,.18);
+}
+.frame{width:100%;aspect-ratio:800/480;display:block;background:#f4f3ee}
+
+/* Raw <-> E-Ink Split Compare Slider */
+.cmp-wrap{position:relative;width:100%;aspect-ratio:800/480;overflow:hidden;cursor:ew-resize;touch-action:none}
+.cmp-wrap img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
+.cmp-top{clip-path:inset(0 50% 0 0)}
+.cmp-line{position:absolute;top:0;bottom:0;left:50%;width:2px;background:var(--accent);box-shadow:0 0 12px var(--accent);pointer-events:none;z-index:3}
+.cmp-knob{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:30px;height:30px;border-radius:99px;background:var(--accent);color:var(--accent-ink);font-size:12px;font-weight:900;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 16px rgba(0,0,0,.5);pointer-events:none;z-index:4}
+.cmp-lbl{position:absolute;top:10px;z-index:2;font-size:10px;font-weight:900;letter-spacing:.08em;padding:3px 8px;border-radius:99px;background:rgba(12,9,16,.78);color:#fff;pointer-events:none}
+.cmp-lbl.l{left:10px}.cmp-lbl.r{right:10px}
+
+/* Buttons & Controls */
+.btn{
+  background:var(--accent);color:var(--accent-ink);
+  border:1px solid var(--accent);padding:8px 14px;
+  border-radius:calc(var(--r) * .65);font-weight:800;font-size:12.5px;font-family:inherit;
+  cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  text-decoration:none;transition:transform .12s,opacity .12s,box-shadow .15s;
+}
+.btn:hover{opacity:.93;transform:translateY(-1px);box-shadow:0 6px 20px color-mix(in srgb,var(--accent) calc(var(--glow-a) * 45%),transparent)}
+.btn:active{transform:scale(.96)}
+.btn.sec{background:var(--card2);color:var(--ink);border-color:var(--border)}
+.btn.sec:hover{border-color:var(--accent);box-shadow:none}
+.btn.mint{background:color-mix(in srgb,var(--accent2) 18%,transparent);color:var(--accent2);border-color:color-mix(in srgb,var(--accent2) 55%,transparent)}
+.btn.warn{background:color-mix(in srgb,var(--amber) 16%,transparent);color:var(--amber);border-color:color-mix(in srgb,var(--amber) 55%,transparent)}
+.btn.danger{background:rgba(244,63,94,.16);color:#fb7185;border-color:rgba(244,63,94,.45)}
+.btn.sm{padding:5px 10px;font-size:11.5px;border-radius:calc(var(--r) * .5)}
+
+/* Pills & Badges */
+.pill,.badge{
+  display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:99px;
+  font-size:10.5px;font-weight:800;letter-spacing:.03em;
+  background:var(--card2);border:1px solid var(--border);color:var(--ink);white-space:nowrap;
+}
+.pill.ok,.badge.live{color:var(--accent2);border-color:color-mix(in srgb,var(--accent2) 48%,transparent)}
+.pill.accent,.badge.accent{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 48%,transparent)}
+.pill.gold{color:var(--amber);border-color:color-mix(in srgb,var(--amber) 48%,transparent)}
+.muted{color:var(--muted);font-size:13px}
+.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+
+/* KPIs & Tables */
+.kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(122px,1fr));gap:10px;margin-top:10px}
+.kpi{background:var(--card2);border:1px solid var(--border);border-radius:calc(var(--r) * .78);padding:12px}
+.kpi b{display:block;font-size:21px;letter-spacing:-0.03em;line-height:1.15;color:var(--ink)}
+.kpi span{font-size:10.5px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+table{width:100%;border-collapse:collapse}
+td,th{padding:10px 8px;border-bottom:1px solid var(--border);text-align:left;font-size:13px}
+th{color:var(--muted);text-transform:uppercase;font-size:10.5px;letter-spacing:.07em}
+
+/* Inputs */
+input,select,textarea{
+  background:var(--card2);color:var(--ink);border:1px solid var(--border);
+  border-radius:calc(var(--r) * .62);padding:9px 12px;font-family:inherit;font-size:13px;
+}
+input:focus,select:focus,textarea:focus{
+  outline:none;border-color:var(--accent);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent);
+}
+input[type="color"]{padding:2px;height:38px;width:100%;cursor:pointer;border-radius:10px}
+input[type="range"]{padding:0;accent-color:var(--accent);cursor:pointer;background:transparent;border:none;box-shadow:none}
+
+/* Modals, Command Palette & Toasts */
+.bi-modal-bg{position:fixed;inset:0;background:rgba(4,2,8,.76);backdrop-filter:blur(8px);display:none;align-items:center;justify-content:center;padding:18px;z-index:90}
+.bi-modal-bg.open{display:flex;animation:fadeIn .16s ease}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+.bi-modal{
+  background:var(--card);border:1px solid var(--border);border-radius:calc(var(--r) + 4px);
+  width:100%;max-width:560px;max-height:90vh;overflow:auto;padding:22px;
+  box-shadow:0 30px 80px rgba(0,0,0,.65);
+}
+.cmd-item{
+  display:flex;justify-content:space-between;align-items:center;gap:10px;
+  padding:10px 12px;border-radius:10px;cursor:pointer;color:var(--ink);text-decoration:none;
+  border:1px solid transparent;
+}
+.cmd-item:hover,.cmd-item.sel{background:var(--card2);border-color:var(--accent)}
+.toast-box{position:fixed;right:18px;bottom:18px;display:flex;flex-direction:column;gap:8px;z-index:120;pointer-events:none}
+.toast{
+  background:var(--card);color:var(--ink);border:1px solid var(--border);border-left:4px solid var(--accent);
+  border-radius:12px;padding:10px 14px;font-size:13px;font-weight:700;
+  box-shadow:0 16px 36px rgba(0,0,0,.45);animation:toastIn .2s ease;pointer-events:auto;
+}
+.toast.ok{border-left-color:var(--accent2)}.toast.warn{border-left-color:var(--amber)}
+@keyframes toastIn{from{opacity:0;transform:translateY(10px) scale(.97)}to{opacity:1;transform:none}}
+
+/* Chip Bar */
+.chip-bar{display:flex;flex-wrap:wrap;gap:6px}
+.chip{background:var(--card2);color:var(--muted);border:1px solid var(--border);padding:6px 12px;border-radius:99px;font-size:12px;font-weight:800;cursor:pointer;transition:all .14s}
+.chip:hover{color:var(--ink);border-color:var(--accent)}
+.chip.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+
+/* PIN Pad */
+.pin-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.pin-key{padding:14px;font-size:20px;font-weight:900;border-radius:12px;background:var(--card2);border:1px solid var(--border);color:var(--ink);cursor:pointer}
+.pin-key:hover{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,var(--card2))}
+.pin-dots{display:flex;justify-content:center;gap:12px;margin:12px 0}
+.pin-dot{width:14px;height:14px;border-radius:99px;border:2px solid var(--border);transition:all .12s}
+.pin-dot.f{background:var(--accent);border-color:var(--accent);box-shadow:0 0 10px var(--accent)}
+
+@media(max-width:940px){
+  .studio-grid,.grid-2{grid-template-columns:1fr!important}
+  .bi-top{padding:10px 14px}.bi-nav{padding:7px 14px}main{padding:16px 14px 64px}
+}
+"""
+    css
+}
+
+// ============================================================================
+// BloodScript Reactive Client Runtime (Zero External JS Dependencies)
+// ============================================================================
+
+pub fn bui_runtime_js() -> str {
+    let js = """
+<script>
+window.BI=(function(){
+  const CMD_ITEMS=[
+    {t:'Studio Command Center',k:'Page',u:'/'},
+    {t:'Acrylic Weather Cards',k:'Page',u:'/cards'},
+    {t:'Plugin Gallery (17 Pure Blood)',k:'Page',u:'/gallery'},
+    {t:'Theme Forge (Live Designer)',k:'Page',u:'/themes'},
+    {t:'Opgaver Naaet (Done Log)',k:'Page',u:'/done'},
+    {t:'Dagsrytme (Intake Log)',k:'Page',u:'/intake'},
+    {t:'Bookings & 24h Schedule',k:'Page',u:'/calendar'},
+    {t:'Year Display Timeline',k:'Page',u:'/timeline'},
+    {t:'Profiles & PIN Switcher',k:'Page',u:'/profiles'},
+    {t:'Pro 800x480 Sketchpad',k:'Page',u:'/sketch'},
+    {t:'7-Day Recharge Planner',k:'Page',u:'/recharge'},
+    {t:'Health & Telemetry',k:'Page',u:'/health'},
+    {t:'Inspiration Board',k:'Page',u:'/inspiration'},
+    {t:'Saved & Pinned',k:'Page',u:'/saved'},
+    {t:'Backup & Export',k:'Page',u:'/backup'},
+    {t:'Settings & Firmware v2.0.0',k:'Page',u:'/settings'},
+    {t:'Deep Clean E-Ink Display',k:'Action',a:()=>post('/api/device/clean',{}).then(()=>toast('Anti-burn-in clean scheduled','warn'))},
+    {t:'Refresh Live Weather & News',k:'Action',a:()=>post('/api/live/refresh',{}).then(()=>{toast('Live feeds refreshed','ok');pulse();})},
+    {t:'Open New 5-Card Weather Pack',k:'Action',a:()=>post('/api/cards/open-pack',{}).then(()=>location.href='/cards')},
+    {t:'Start New Fair-Deck Cycle',k:'Action',a:()=>post('/api/rotation/reset',{}).then(()=>toast('Fair-Deck cycle reset','ok'))},
+    {t:'Step Next Plugin',k:'Action',a:()=>post('/api/playlist/step?dir=next',{}).then(j=>{toast('Active: '+j.activePluginId,'ok');pulse();})},
+    {t:'Switch Theme: Plum Orchid',k:'Theme',a:()=>applyPreset('plum-orchid')},
+    {t:'Switch Theme: Midnight Cyan',k:'Theme',a:()=>applyPreset('midnight-cyan')},
+    {t:'Switch Theme: Obsidian Gold',k:'Theme',a:()=>applyPreset('obsidian-gold')},
+    {t:'Switch Theme: Aurora Glass',k:'Theme',a:()=>applyPreset('aurora-glass')},
+    {t:'Switch Theme: Crimson Noir',k:'Theme',a:()=>applyPreset('crimson-noir')},
+    {t:'Switch Theme: Blood Terminal',k:'Theme',a:()=>applyPreset('cyber-mono')},
+    {t:'Switch Theme: Nordic Paper',k:'Theme',a:()=>applyPreset('nordic-paper')},
+    {t:'Switch Theme: E-Ink High Contrast',k:'Theme',a:()=>applyPreset('eink-studio')}
+  ];
+  let pinCb=null,pinVal='';
+
+  function toast(msg,kind){
+    const box=document.getElementById('biToasts');if(!box)return;
+    const el=document.createElement('div');
+    el.className='toast '+(kind||'');
+    el.textContent=msg;
+    box.appendChild(el);
+    setTimeout(()=>{el.style.opacity='0';el.style.transform='translateY(8px)';setTimeout(()=>el.remove(),220);},2600);
+  }
+  async function req(m,u,body){
+    const opts={method:m,headers:{}};
+    if(body!==undefined){opts.headers['Content-Type']='application/json';opts.body=JSON.stringify(body);}
+    const r=await fetch(u,opts);
+    const j=await r.json().catch(()=>({ok:r.ok}));
+    if(!r.ok&&j.error)toast(j.error,'warn');
+    return j;
+  }
+  const get=u=>req('GET',u);
+  const post=(u,b)=>req('POST',u,b||{});
+  const put=(u,b)=>req('PUT',u,b||{});
+  const del=u=>req('DELETE',u);
+
+  function applyThemeVars(t){
+    const r=document.documentElement.style;
+    if(t.bg)r.setProperty('--bg',t.bg);
+    if(t.bg2)r.setProperty('--bg2',t.bg2);
+    if(t.card)r.setProperty('--card',t.card);
+    if(t.card2)r.setProperty('--card2',t.card2);
+    if(t.ink)r.setProperty('--ink',t.ink);
+    if(t.muted)r.setProperty('--muted',t.muted);
+    if(t.border)r.setProperty('--border',t.border);
+    if(t.accent)r.setProperty('--accent',t.accent);
+    if(t.accent2)r.setProperty('--accent2',t.accent2);
+    if(t.amber)r.setProperty('--amber',t.amber);
+    if(t.accentInk)r.setProperty('--accent-ink',t.accentInk);
+    if(t.radiusPx!=null)r.setProperty('--r',t.radiusPx+'px');
+    if(t.blurPx!=null)r.setProperty('--blur',t.blurPx+'px');
+    if(t.glowPct!=null)r.setProperty('--glow-a',(t.glowPct/100).toFixed(2));
+    if(t.fontMode){
+      const fm=t.fontMode==='serif'?'Georgia, serif':t.fontMode==='mono'?'ui-monospace, Consolas, monospace':'system-ui, sans-serif';
+      r.setProperty('--font',fm);
+    }
+  }
+  async function applyPreset(id){
+    const j=await post('/api/theme',{presetId:id});
+    if(j.ok&&j.theme){applyThemeVars(j.theme);toast('Theme applied: '+j.theme.name,'ok');if(window.onThemeLoaded)window.onThemeLoaded(j.theme);}
+  }
+  function openCmd(){
+    const m=document.getElementById('biCmdBg');if(!m)return;
+    m.classList.add('open');
+    const q=document.getElementById('biCmdQ');q.value='';renderCmd('');setTimeout(()=>q.focus(),30);
+  }
+  function closeCmd(){const m=document.getElementById('biCmdBg');if(m)m.classList.remove('open');}
+  function renderCmd(q){
+    const s=(q||'').toLowerCase().trim();
+    const list=CMD_ITEMS.filter(x=>!s||x.t.toLowerCase().includes(s)||x.k.toLowerCase().includes(s)).slice(0,12);
+    const box=document.getElementById('biCmdList');if(!box)return;
+    box.innerHTML='';
+    list.forEach((it,idx)=>{
+      const d=document.createElement('div');
+      d.className='cmd-item'+(idx===0?' sel':'');
+      const l=document.createElement('span');l.textContent=it.t;l.style.fontWeight='750';
+      const r=document.createElement('span');r.className='pill';r.textContent=it.k;
+      d.appendChild(l);d.appendChild(r);
+      d.onclick=()=>{closeCmd();if(it.u)location.href=it.u;else if(it.a)it.a();};
+      box.appendChild(d);
+    });
+  }
+  function initCompare(el){
+    if(!el||el.dataset.biCmp)return;el.dataset.biCmp='1';
+    const top=el.querySelector('.cmp-top'),line=el.querySelector('.cmp-line'),knob=el.querySelector('.cmp-knob');
+    if(!top||!line||!knob)return;
+    let drag=false;
+    const setPct=p=>{p=Math.max(0,Math.min(100,p));top.style.clipPath='inset(0 '+(100-p)+'% 0 0)';line.style.left=p+'%';knob.style.left=p+'%';};
+    const move=e=>{const r=el.getBoundingClientRect();const x=(e.touches?e.touches[0].clientX:e.clientX)-r.left;setPct((x/r.width)*100);};
+    el.addEventListener('pointerdown',e=>{drag=true;el.setPointerCapture&&el.setPointerCapture(e.pointerId);move(e);});
+    el.addEventListener('pointermove',e=>{if(drag)move(e);});
+    el.addEventListener('pointerup',()=>{drag=false;});
+    setPct(50);
+  }
+  function initTilt(root){
+    (root||document).querySelectorAll('[data-tilt]').forEach(el=>{
+      if(el.dataset.biTilt)return;el.dataset.biTilt='1';
+      el.addEventListener('pointermove',e=>{
+        const r=el.getBoundingClientRect();
+        const px=(e.clientX-r.left)/r.width-0.5,py=(e.clientY-r.top)/r.height-0.5;
+        el.style.transform='perspective(700px) rotateY('+(px*14)+'deg) rotateX('+(-py*12)+'deg) translateY(-4px) scale(1.02)';
+        const gl=el.querySelector('.cglare');
+        if(gl)gl.style.background='radial-gradient(circle at '+((px+0.5)*100)+'% '+((py+0.5)*100)+'%, rgba(255,255,255,.32), transparent 55%)';
+      });
+      el.addEventListener('pointerleave',()=>{
+        el.style.transform='';
+        const gl=el.querySelector('.cglare');if(gl)gl.style.background='none';
+      });
+    });
+  }
+  function pinModal(name,cb){
+    pinCb=cb;pinVal='';
+    const bg=document.getElementById('biPinBg');if(!bg)return;
+    document.getElementById('biPinTitle').textContent='PIN for '+name;
+    updPinDots();bg.classList.add('open');
+  }
+  function closePin(){const bg=document.getElementById('biPinBg');if(bg)bg.classList.remove('open');pinCb=null;pinVal='';}
+  function updPinDots(){
+    document.querySelectorAll('#biPinDots .pin-dot').forEach((d,i)=>d.classList.toggle('f',i<pinVal.length));
+  }
+  function pinKey(k){
+    if(k==='CLR'){pinVal='';updPinDots();return;}
+    if(k==='DEL'){pinVal=pinVal.slice(0,-1);updPinDots();return;}
+    if(pinVal.length>=4)return;
+    pinVal+=k;updPinDots();
+    if(pinVal.length===4&&pinCb){const f=pinCb,p=pinVal;closePin();f(p);}
+  }
+  async function pulse(){
+    try{
+      const j=await get('/api/pulse');if(!j.ok)return;
+      const w=document.getElementById('biPulseWeather');if(w)w.textContent='Hammel '+j.tempC+'°C · '+j.windMs+'m/s';
+      const p=document.getElementById('biPulsePlugin');if(p)p.textContent=j.activePluginId;
+      const st=document.getElementById('biPulseStats');if(st)st.textContent=j.lastUs+'µs · '+j.totalRenders+' rnd · OTA v'+(j.otaVersion||'none');
+      if(window.onPulse)window.onPulse(j);
+    }catch{}
+  }
+  async function loadPluginCmds(){
+    try{
+      const j=await get('/api/plugins');
+      if(j.plugins)j.plugins.forEach(p=>CMD_ITEMS.push({t:'Show Plugin: '+p.name,k:p.mode,a:()=>post('/api/plugins/'+p.id+'/activate',{}).then(()=>{toast('Live: '+p.name,'ok');pulse();if(location.pathname==='/')location.reload();})}));
+    }catch{}
+  }
+  document.addEventListener('keydown',e=>{
+    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();openCmd();}
+    else if(e.key==='Escape'){closeCmd();closePin();document.querySelectorAll('.bi-modal-bg.open').forEach(x=>x.classList.remove('open'));}
+  });
+  function boot(){document.querySelectorAll('.cmp-wrap').forEach(initCompare);initTilt(document);loadPluginCmds();pulse();}
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else setTimeout(boot,20);
+  setInterval(pulse,9000);
+  return {toast,get,post,put,del,applyThemeVars,applyPreset,openCmd,closeCmd,renderCmd,initCompare,initTilt,pinModal,closePin,pinKey,pulse};
+})();
+</script>
+"""
+    js
+}
+
+// ============================================================================
+// Master BloodUI Application Shell
+// ============================================================================
+
+pub fn bui_shell(active_route: str, title: str, body_html: str, st: AppState) -> str {
+    let t = st.ui_theme
+    let css = bui_compile_css(t)
+    let last_us: u64 = 0u64
+    if find_cached_frame_idx(st, st.active_plugin_id) is .Some(ci) {
+        last_us = st.frame_cache[ci].elapsed_us
+    }
+    let nav = std.bytes.Bytes.with_capacity(2048u64)
+    let routes = [
+        "/", "/cards", "/gallery", "/themes", "/done", "/intake",
+        "/calendar", "/timeline", "/profiles", "/sketch",
+        "/recharge", "/health", "/inspiration", "/saved", "/backup", "/settings"
+    ]
+    let labels = [
+        "Studio", "Cards", "Gallery", "Themes", "Done", "Intake",
+        "Bookings", "Timeline", "Profiles", "Sketchpad",
+        "Recharge", "Health", "Inspiration", "Saved", "Backup", "Settings"
+    ]
+    for i in 0u64..routes.len() {
+        let cls = if active_route == routes[i] { "nav-a on" } else { "nav-a" }
+        nav.push_str("<a href=\"${routes[i]}\" class=\"${cls}\">${labels[i]}</a>")
+    }
+    let ota_lbl = if st.ota_version.len() > 0u64 { "OTA v${st.ota_version}" } else { "NO OTA" }
+    let pulse_txt = "${last_us}µs · ${st.total_renders} rnd · ${ota_lbl}"
+
+    let b = std.bytes.Bytes.with_capacity(body_html.len() + css.len() + 8192u64)
+    b.push_str("<!doctype html><html lang=\"${b_esc(st.language)}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>BloodInk 2.0 — ${b_esc(title)}</title><style>${css}</style></head><body>")
+    b.push_str("<header class=\"bi-top\"><div class=\"bi-badges\"><a href=\"/\" class=\"bi-brand\"><span class=\"bi-orb\"></span>BloodInk <span style=\"color:var(--accent)\">2.0</span></a><span class=\"badge accent\">BLOODUI</span><span class=\"badge live\" id=\"biPulseStats\">${b_esc(pulse_txt)}</span></div><div class=\"bi-top-r\"><button class=\"cmd-trig\" onclick=\"BI.openCmd()\">Search &amp; Run <span class=\"kbd\">Ctrl K</span></button><span class=\"pill\" id=\"biPulseWeather\">Hammel ${st.live.temp_c}&deg;C &middot; ${st.live.wind_ms}m/s</span><span class=\"pill ok\">${if st.live.weather_live { "LIVE" } else { "CACHE" }}</span><span class=\"pill accent\" id=\"biPulsePlugin\">${b_esc(st.active_plugin_id)}</span></div></header>")
+    b.push_str("<nav class=\"bi-nav\">${nav.to_str() ?? ""}</nav>")
+    b.push_str(bui_runtime_js())
+    b.push_str("<main>${body_html}</main>")
+    // Global Command Palette Modal
+    b.push_str("<div class=\"bi-modal-bg\" id=\"biCmdBg\" onclick=\"if(event.target===this)BI.closeCmd()\"><div class=\"bi-modal\" style=\"max-width:520px;padding:16px\"><input id=\"biCmdQ\" placeholder=\"Jump to page, switch theme, activate plugin, or run action...\" style=\"width:100%;font-size:14.5px;margin-bottom:10px\" oninput=\"BI.renderCmd(this.value)\"><div id=\"biCmdList\" style=\"display:flex;flex-direction:column;gap:4px;max-height:360px;overflow:auto\"></div><div class=\"muted\" style=\"font-size:11px;margin-top:10px;text-align:right\">Esc to close &middot; Powered by BloodScript</div></div></div>")
+    // Global PIN Modal (replaces ugly browser prompt!)
+    b.push_str("<div class=\"bi-modal-bg\" id=\"biPinBg\" onclick=\"if(event.target===this)BI.closePin()\"><div class=\"bi-modal\" style=\"max-width:300px;text-align:center\"><h3 id=\"biPinTitle\" style=\"margin:0\">Enter PIN</h3><div class=\"pin-dots\" id=\"biPinDots\"><span class=\"pin-dot\"></span><span class=\"pin-dot\"></span><span class=\"pin-dot\"></span><span class=\"pin-dot\"></span></div><div class=\"pin-grid\">")
+    let keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "CLR", "0", "DEL"]
+    for i in 0u64..keys.len() {
+        b.push_str("<button type=\"button\" class=\"pin-key\" onclick=\"BI.pinKey(this.textContent)\">${keys[i]}</button>")
+    }
+    b.push_str("</div><button class=\"btn sec sm\" style=\"margin-top:12px;width:100%\" onclick=\"BI.closePin()\">Cancel</button></div></div>")
+    b.push_str("<div class=\"toast-box\" id=\"biToasts\"></div>")
+    b.push_str("</body></html>")
+    b.to_str() ?? ""
+}

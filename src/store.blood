@@ -306,10 +306,11 @@ pub fn render_and_cache_plugin(mut st: AppState, plugin_id: str, refresh_hint: u
 }
 
 pub fn save_state_snapshot(st: AppState) -> bool needs { std.sys.Fs } {
+    // Save BloodInk runtime snapshot to bloodink-state.json so migrated legacy data/state.json is never clobbered!
     let _mk = try { std.sys.Fs.make_dir_all(st.data_dir)?; true } catch { _ => false }
     let json = build_status_json(st)
-    let tmp = "${st.data_dir}/state.json.tmp"
-    let dst = "${st.data_dir}/state.json"
+    let tmp = "${st.data_dir}/bloodink-state.json.tmp"
+    let dst = "${st.data_dir}/bloodink-state.json"
     let ok = try {
         std.sys.write_text(tmp, json)?
         std.sys.Fs.rename(tmp, dst)?
@@ -329,7 +330,7 @@ pub fn build_status_json(st: AppState) -> str {
     let pwr = estimate_battery_7day(st.global_power, batt, p_rules, empty_pp)
     let all = all_plugin_manifests()
     let b = std.bytes.Bytes.with_capacity(2048u64)
-    b.push_str("{\"ok\":true,\"version\":\"${BLOODINK_VERSION}\",\"firmwareVersion\":\"${BLOODINK_FW_VERSION}\",\"engine\":\"pure-blood\",\"activeProfileId\":\"${st.active_profile_id}\",\"activePluginId\":\"${st.active_plugin_id}\",\"activePlaylistId\":\"${st.active_playlist_id}\",\"playbackMode\":\"${st.playback_mode}\",\"rotationMode\":\"${st.rotation_mode}\",\"pluginsCount\":${all.len()},\"playlistsCount\":${st.playlists.len()},\"totalRenders\":${st.total_renders},\"unchangedSkips\":${st.unchanged_skips},\"theme\":\"${st.theme}\",\"language\":\"${st.language}\",\"live\":{\"weatherLive\":${if st.live.weather_live { "true" } else { "false" }},\"newsLive\":${if st.live.news_live { "true" } else { "false" }},\"tempC\":${st.live.temp_c},\"windMs\":${st.live.wind_ms},\"phrasesCount\":${st.live.morning_total},\"doneCount\":${st.done_items.len()},\"intakeBoxes\":${st.intake_boxes.len()},\"newsCount\":${st.live.news_items.len()},\"cardsCount\":${st.live.weather_cards.len()}},\"power\":{\"sleepSeconds\":${st.global_power.sleep_seconds},\"wakesPerDay\":${pwr.wakes_per_day},\"mahPerDay\":${pwr.mah_per_day},\"fullChargeDays\":${pwr.full_charge_days},\"remainingDays\":${pwr.remaining_days},\"savingsPct\":${pwr.savings_pct}},\"devices\":[")
+    b.push_str("{\"ok\":true,\"version\":\"${BLOODINK_VERSION}\",\"firmwareVersion\":\"${BLOODINK_FW_VERSION}\",\"engine\":\"pure-blood\",\"activeProfileId\":\"${st.active_profile_id}\",\"activePluginId\":\"${st.active_plugin_id}\",\"activePlaylistId\":\"${st.active_playlist_id}\",\"fallbackPlaylistId\":\"${st.fallback_playlist_id}\",\"scheduleEnabled\":${if st.schedule_enabled { "true" } else { "false" }},\"schedulesCount\":${st.schedules.len()},\"playbackMode\":\"${st.playback_mode}\",\"rotationMode\":\"${st.rotation_mode}\",\"autoPace\":${if st.auto_pace { "true" } else { "false" }},\"liveSyncMode\":${if st.live_sync_mode { "true" } else { "false" }},\"peekPluginId\":\"${st.peek_plugin_id}\",\"peekTicks\":${st.peek_remaining_ticks},\"pluginsCount\":${all.len()},\"playlistsCount\":${st.playlists.len()},\"profilesCount\":${st.profiles.len()},\"totalRenders\":${st.total_renders},\"unchangedSkips\":${st.unchanged_skips},\"theme\":\"${st.theme}\",\"language\":\"${st.language}\",\"otaVersion\":\"${st.ota_version}\",\"live\":{\"weatherLive\":${if st.live.weather_live { "true" } else { "false" }},\"newsLive\":${if st.live.news_live { "true" } else { "false" }},\"tempC\":${st.live.temp_c},\"windMs\":${st.live.wind_ms},\"phrasesCount\":${st.live.morning_total},\"doneCount\":${st.done_items.len()},\"intakeBoxes\":${st.intake_boxes.len()},\"newsCount\":${st.live.news_items.len()},\"cardsCount\":${st.live.weather_cards.len()}},\"power\":{\"sleepSeconds\":${st.global_power.sleep_seconds},\"wakesPerDay\":${pwr.wakes_per_day},\"mahPerDay\":${pwr.mah_per_day},\"fullChargeDays\":${pwr.full_charge_days},\"remainingDays\":${pwr.remaining_days},\"savingsPct\":${pwr.savings_pct}},\"devices\":[")
     for i in 0u64..st.devices.len() {
         if i > 0u64 { b.push_byte(44u8) }
         let d = st.devices[i]

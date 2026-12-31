@@ -103,13 +103,50 @@ pub fn handle_http_request(mut st: AppState, fd: std.os.Fd, raw: str) needs { st
             }
         }
         let last_hash = handle_header_value(raw, "X-InkDeck-Last-Hash")
-        if query.contains("action=next") && st.playlists.len() > 0u64 {
-            if find_playlist_idx(st, st.active_playlist_id) is .Some(pi) {
-                let ids = st.playlists[pi].items.view_of()
-                let next_id = pick_next_plugin(mut st.playlists[pi].rotation, ids, st.rotation_mode, true)
-                if next_id.len() > 0u64 {
-                    st.active_plugin_id = next_id
-                    let _r = render_and_cache_plugin(mut st, st.active_plugin_id, INKD_REFRESH_AUTO)
+        // Refresh wall clock + auto-select active scheduled playlist from real migrated bookings!
+        let (yr, mo, dy, doy, hr, mn) = current_local_ymd_hm()
+        st.live.year = yr
+        st.live.month = mo
+        st.live.day = dy
+        st.live.day_of_year = doy
+        st.live.hour = hr
+        st.live.minute = mn
+        let sleep_s = if st.live_sync_mode { 20u32 } else { st.global_power.sleep_seconds }
+
+        if st.peek_remaining_ticks > 0u32 && st.peek_plugin_id.len() > 0u64 {
+            st.active_plugin_id = st.peek_plugin_id.clone()
+            sleep_s = std.num.clamp(st.peek_step_seconds, 15u32, 60u32)
+            st.peek_remaining_ticks = st.peek_remaining_ticks - 1u32
+            if st.peek_remaining_ticks == 0u32 {
+                let restore = st.peek_prev_plugin_id.clone()
+                st.peek_plugin_id = ""
+                if restore.len() > 0u64 { st.active_plugin_id = restore }
+            }
+            let _rp = render_and_cache_plugin(mut st, st.active_plugin_id, INKD_REFRESH_AUTO)
+        } else {
+            if st.schedule_enabled && st.schedules.len() > 0u64 {
+                let now_t = SimpleTime {
+                    year: yr, month: mo, day: dy,
+                    weekday: (doy + 3u32) % 7u32,
+                    minute_of_day: hr * 60u32 + mn,
+                }
+                let scheduled_pl = resolve_active_playlist(st.schedules.view_of(), now_t, st.fallback_playlist_id)
+                if find_playlist_idx(st, scheduled_pl) is .Some(spi) {
+                    st.active_playlist_id = scheduled_pl
+                    if st.playlists[spi].power.enabled && !st.live_sync_mode {
+                        sleep_s = clamp_sleep_seconds(st.playlists[spi].power.sleep_seconds)
+                    }
+                }
+            }
+            if query.contains("action=next") && st.playlists.len() > 0u64 {
+                if find_playlist_idx(st, st.active_playlist_id) is .Some(pi) {
+                    let ids = st.playlists[pi].items.view_of()
+                    let next_id = pick_next_plugin(mut st.playlists[pi].rotation, ids, st.rotation_mode, true)
+                    if next_id.len() > 0u64 {
+                        st.active_plugin_id = next_id
+                        record_plugin_shown(mut st.playlists[pi].rotation, ids, st.active_plugin_id, std.sys.Clock.now() / 1000000000u64)
+                        let _r = render_and_cache_plugin(mut st, st.active_plugin_id, INKD_REFRESH_AUTO)
+                    }
                 }
             }
         }
@@ -119,14 +156,14 @@ pub fn handle_http_request(mut st: AppState, fd: std.os.Fd, raw: str) needs { st
             hash = st.frame_cache[ci].hash_hex.clone()
         }
         let force_clean = st.pending_clean || query.contains("action=clean")
-        let unchanged = !force_clean && hash.len() > 0u64 && hash == last_hash
+        let unchanged = !force_clean && !st.pending_activation && hash.len() > 0u64 && hash == last_hash
         if unchanged { st.unchanged_skips = st.unchanged_skips + 1u64 }
         st.pending_clean = false
+        st.pending_activation = false
         let ota_offer = if st.ota_version.len() > 0u64 && st.ota_bin_path.len() > 0u64 {
             let dev_fw = handle_header_value(raw, "X-InkDeck-Firmware")
             if dev_fw.len() > 0u64 && dev_fw != st.ota_version { "/api/device/ota" } else { "" }
         } else { "" }
-        let sleep_s = if st.live_sync_mode { 20u32 } else { st.global_power.sleep_seconds }
         let fc_s = if force_clean { "true" } else { "false" }
         let un_s = if unchanged { "true" } else { "false" }
         if ota_offer.len() > 0u64 {
@@ -201,8 +238,266 @@ pub fn handle_http_request(mut st: AppState, fd: std.os.Fd, raw: str) needs { st
         http_json(fd, "200 OK", b.to_str() ?? "{}")
         return
     }
+    // --- FULL ANDROID REMOTE MANIFEST (schema-compatible with InkDeck Remote APK) ---
     if path == "/api/remote/manifest" {
-        http_json(fd, "200 OK", "{\"ok\":true,\"server\":\"BloodInk\",\"version\":\"${BLOODINK_VERSION}\",\"activePluginId\":\"${st.active_plugin_id}\",\"activePlaylistId\":\"${st.active_playlist_id}\",\"pluginsCount\":17,\"playlistsCount\":${st.playlists.len()}}")
+        let all = all_plugin_manifests()
+        let b = std.bytes.Bytes.with_capacity(4096u64)
+        b.push_str("{\"ok\":true,\"server\":\"BloodInk\",\"version\":\"${BLOODINK_VERSION}\",\"activePluginId\":\"${st.active_plugin_id}\",\"activePlaylistId\":\"${st.active_playlist_id}\",\"activeProfileId\":\"${st.active_profile_id}\",\"rotationMode\":\"${st.rotation_mode}\",\"scheduleEnabled\":${if st.schedule_enabled { "true" } else { "false" }},\"plugins\":[")
+        for i in 0u64..all.len() {
+            if i > 0u64 { b.push_byte(44u8) }
+            let p = all[i]
+            let on_scr = if p.id == st.active_plugin_id { "true" } else { "false" }
+            b.push_str("{\"id\":\"${p.id}\",\"name\":")
+            j_esc(mut b, p.name)
+            b.push_str(",\"mode\":\"${p.nominal_mode}\",\"onScreen\":${on_scr}}")
+        }
+        b.push_str("],\"playlists\":[")
+        for i in 0u64..st.playlists.len() {
+            if i > 0u64 { b.push_byte(44u8) }
+            let pl = st.playlists[i]
+            b.push_str("{\"id\":\"${pl.id}\",\"name\":")
+            j_esc(mut b, pl.name)
+            b.push_str(",\"count\":${pl.items.len()},\"isActive\":${if pl.id == st.active_playlist_id { "true" } else { "false" }}}")
+        }
+        b.push_str("],\"profiles\":[")
+        for i in 0u64..st.profiles.len() {
+            if i > 0u64 { b.push_byte(44u8) }
+            let pr = st.profiles[i]
+            b.push_str("{\"id\":\"${pr.id}\",\"name\":")
+            j_esc(mut b, pr.name)
+            b.push_str(",\"avatar\":\"${pr.avatar}\",\"color\":\"${pr.color}\",\"hasPin\":${if pr.pin_hash.len() > 0u64 { "true" } else { "false" }}}")
+        }
+        b.push_str("],\"actions\":[{\"id\":\"clean\",\"label\":\"Clean\",\"method\":\"POST\",\"path\":\"/api/device/clean\"},{\"id\":\"refresh\",\"label\":\"Refresh\",\"method\":\"POST\",\"path\":\"/api/live/refresh\"},{\"id\":\"cycle\",\"label\":\"New Cycle\",\"method\":\"POST\",\"path\":\"/api/rotation/reset\"},{\"id\":\"sched\",\"label\":\"Sched ON/OFF\",\"method\":\"POST\",\"path\":\"/api/schedules/settings\"}]}")
+        http_json(fd, "200 OK", b.to_str() ?? "{}")
+        return
+    }
+    // --- PLAYLISTS, ROTATION, POWER, SCHEDULES, PEEK, PROFILES, TIMELINE, BACKUP, HEALTH ---
+    if path == "/api/playlists" && method == "GET" {
+        let b = std.bytes.Bytes.with_capacity(2048u64)
+        b.push_str("{\"ok\":true,\"activePlaylistId\":\"${st.active_playlist_id}\",\"playlists\":[")
+        for i in 0u64..st.playlists.len() {
+            if i > 0u64 { b.push_byte(44u8) }
+            let pl = st.playlists[i]
+            b.push_str("{\"id\":\"${pl.id}\",\"name\":")
+            j_esc(mut b, pl.name)
+            b.push_str(",\"isActive\":${if pl.id == st.active_playlist_id { "true" } else { "false" }},\"sleepSeconds\":${pl.power.sleep_seconds},\"items\":[")
+            for j in 0u64..pl.items.len() {
+                if j > 0u64 { b.push_byte(44u8) }
+                j_esc(mut b, pl.items[j])
+            }
+            b.push_str("]}")
+        }
+        b.push_str("]}")
+        http_json(fd, "200 OK", b.to_str() ?? "{}")
+        return
+    }
+    if path == "/api/playlists" && method == "POST" {
+        let parsed: Option<std.json.Value> = try { .Some(std.json.decode<std.json.Value>(body)?) } catch { _ => .None }
+        if parsed is .Some(doc) {
+            let nm = (jv_str(doc, "name") ?? "").trim()
+            if nm.len() > 0u64 {
+                let id = "pl-${st.next_id}"
+                st.next_id = st.next_id + 1u64
+                st.playlists.push(PlaylistDef { id: id.clone(), name: nm, items: Vec.new<str>(), power: st.global_power, rotation: make_rotation() })
+                if jv_bool(doc, "activate") ?? false { st.active_playlist_id = id.clone() }
+                let _sv = save_state_snapshot(st)
+                http_json(fd, "200 OK", "{\"ok\":true,\"id\":\"${id}\"}")
+                return
+            }
+        }
+        http_json(fd, "400 Bad Request", "{\"ok\":false,\"error\":\"name_required\"}")
+        return
+    }
+    if path.starts_with("/api/playlists/") && path.ends_with("/select") && method == "POST" {
+        let pid = path[15u64..(path.len() - 7u64)].clone()
+        if find_playlist_idx(st, pid) is .Some(_) {
+            st.active_playlist_id = pid.clone()
+            let _sv = save_state_snapshot(st)
+            http_json(fd, "200 OK", "{\"ok\":true,\"activePlaylistId\":\"${pid}\"}")
+            return
+        }
+        http_json(fd, "404 Not Found", "{\"ok\":false,\"error\":\"playlist_not_found\"}")
+        return
+    }
+    if path.starts_with("/api/plugins/") && path.ends_with("/peek") && method == "POST" {
+        let pid = path[13u64..(path.len() - 5u64)].clone()
+        if find_plugin_manifest(pid) is .Some(_) {
+            st.peek_prev_plugin_id = st.active_plugin_id.clone()
+            st.peek_plugin_id = pid.clone()
+            st.peek_step_seconds = 20u32
+            st.peek_remaining_ticks = 3u32
+            st.active_plugin_id = pid.clone()
+            st.pending_activation = true
+            let _r = render_and_cache_plugin(mut st, pid, INKD_REFRESH_FAST)
+            http_json(fd, "200 OK", "{\"ok\":true,\"peekPluginId\":\"${pid}\",\"ticks\":3,\"stepSeconds\":20}")
+            return
+        }
+        http_json(fd, "404 Not Found", "{\"ok\":false,\"error\":\"plugin_not_found\"}")
+        return
+    }
+    if path == "/api/peek" && method == "DELETE" {
+        if st.peek_prev_plugin_id.len() > 0u64 { st.active_plugin_id = st.peek_prev_plugin_id.clone() }
+        st.peek_plugin_id = ""
+        st.peek_remaining_ticks = 0u32
+        http_json(fd, "200 OK", "{\"ok\":true,\"restored\":\"${st.active_plugin_id}\"}")
+        return
+    }
+    if path == "/api/rotation" && method == "POST" {
+        let parsed: Option<std.json.Value> = try { .Some(std.json.decode<std.json.Value>(body)?) } catch { _ => .None }
+        if parsed is .Some(doc) {
+            if jv_str(doc, "mode") is .Some(m) {
+                if m == "fair-deck" || m == "round-robin" { st.rotation_mode = m }
+            }
+            if jv_bool(doc, "autoPaceInWindow") is .Some(ap) { st.auto_pace = ap }
+        }
+        let _sv = save_state_snapshot(st)
+        http_json(fd, "200 OK", "{\"ok\":true,\"mode\":\"${st.rotation_mode}\",\"autoPace\":${if st.auto_pace { "true" } else { "false" }}}")
+        return
+    }
+    if path == "/api/rotation/reset" && method == "POST" {
+        if find_playlist_idx(st, st.active_playlist_id) is .Some(pi) {
+            let ids = st.playlists[pi].items.view_of()
+            reset_cycle(mut st.playlists[pi].rotation, ids, st.rotation_mode)
+        }
+        http_json(fd, "200 OK", "{\"ok\":true,\"reset\":true}")
+        return
+    }
+    if path == "/api/power" && method == "POST" {
+        let parsed: Option<std.json.Value> = try { .Some(std.json.decode<std.json.Value>(body)?) } catch { _ => .None }
+        if parsed is .Some(doc) {
+            if jv_u64(doc, "sleepSeconds") is .Some(ss) { st.global_power.sleep_seconds = clamp_sleep_seconds(ss.to_u32()) }
+            if jv_bool(doc, "liveSyncMode") is .Some(ls) { st.live_sync_mode = ls }
+        }
+        let _sv = save_state_snapshot(st)
+        http_json(fd, "200 OK", "{\"ok\":true,\"sleepSeconds\":${st.global_power.sleep_seconds},\"liveSyncMode\":${if st.live_sync_mode { "true" } else { "false" }}}")
+        return
+    }
+    if path == "/api/schedules" && method == "GET" {
+        let b = std.bytes.Bytes.with_capacity(2048u64)
+        b.push_str("{\"ok\":true,\"enabled\":${if st.schedule_enabled { "true" } else { "false" }},\"fallbackPlaylistId\":\"${st.fallback_playlist_id}\",\"schedules\":[")
+        for i in 0u64..st.schedules.len() {
+            if i > 0u64 { b.push_byte(44u8) }
+            let s = st.schedules[i]
+            b.push_str("{\"id\":\"${s.id}\",\"playlistId\":\"${s.playlist_id}\",\"label\":")
+            j_esc(mut b, s.label)
+            b.push_str(",\"startTime\":\"${format_hhmm(s.start_min)}\",\"endTime\":\"${format_hhmm(s.end_min)}\",\"useTime\":${if s.use_time { "true" } else { "false" }},\"useWeekdays\":${if s.use_weekdays { "true" } else { "false" }},\"useYearRange\":${if s.use_year_range { "true" } else { "false" }}}")
+        }
+        b.push_str("]}")
+        http_json(fd, "200 OK", b.to_str() ?? "{}")
+        return
+    }
+    if path == "/api/schedules/settings" && method == "POST" {
+        st.schedule_enabled = !st.schedule_enabled
+        let _sv = save_state_snapshot(st)
+        http_json(fd, "200 OK", "{\"ok\":true,\"enabled\":${if st.schedule_enabled { "true" } else { "false" }}}")
+        return
+    }
+    if path == "/api/profiles" && method == "GET" {
+        let b = std.bytes.Bytes.with_capacity(1024u64)
+        b.push_str("{\"ok\":true,\"activeProfileId\":\"${st.active_profile_id}\",\"profiles\":[")
+        for i in 0u64..st.profiles.len() {
+            if i > 0u64 { b.push_byte(44u8) }
+            let pr = st.profiles[i]
+            b.push_str("{\"id\":\"${pr.id}\",\"name\":")
+            j_esc(mut b, pr.name)
+            b.push_str(",\"avatar\":\"${pr.avatar}\",\"color\":\"${pr.color}\",\"hasPin\":${if pr.pin_hash.len() > 0u64 { "true" } else { "false" }}}")
+        }
+        b.push_str("]}")
+        http_json(fd, "200 OK", b.to_str() ?? "{}")
+        return
+    }
+    if path == "/api/profiles/switch" && method == "POST" {
+        let parsed: Option<std.json.Value> = try { .Some(std.json.decode<std.json.Value>(body)?) } catch { _ => .None }
+        if parsed is .Some(doc) {
+            let pid = jv_str(doc, "id") ?? ""
+            let pin = jv_str(doc, "pin") ?? ""
+            for i in 0u64..st.profiles.len() {
+                if st.profiles[i].id == pid {
+                    if st.profiles[i].pin_hash.len() > 0u64 {
+                        let pin_b: [u8] = pin
+                        let given = sha256_hex(pin_b)
+                        if given != st.profiles[i].pin_hash {
+                            http_json(fd, "403 Forbidden", "{\"ok\":false,\"error\":\"invalid_pin\"}")
+                            return
+                        }
+                    }
+                    st.active_profile_id = pid.clone()
+                    let _sv = save_state_snapshot(st)
+                    http_json(fd, "200 OK", "{\"ok\":true,\"activeProfileId\":\"${pid}\"}")
+                    return
+                }
+            }
+        }
+        http_json(fd, "404 Not Found", "{\"ok\":false,\"error\":\"profile_not_found\"}")
+        return
+    }
+    if path == "/api/health" {
+        let b = std.bytes.Bytes.with_capacity(2048u64)
+        b.push_str("{\"ok\":true,\"totalRenders\":${st.total_renders},\"unchangedSkips\":${st.unchanged_skips},\"otaVersion\":\"${st.ota_version}\",\"events\":[")
+        for i in 0u64..st.health_log.len() {
+            if i > 0u64 { b.push_byte(44u8) }
+            b.push_str("{\"kind\":\"${st.health_log[i].kind}\",\"message\":")
+            j_esc(mut b, st.health_log[i].message)
+            b.push_byte(125u8)
+        }
+        b.push_str("]}")
+        http_json(fd, "200 OK", b.to_str() ?? "{}")
+        return
+    }
+    if path == "/api/backup/export" {
+        let exp = build_status_json(st)
+        let bytes: [u8] = exp
+        http_send(fd, "200 OK", "application/json; charset=utf-8", bytes)
+        return
+    }
+    if path == "/api/settings" && method == "GET" {
+        http_json(fd, "200 OK", "{\"ok\":true,\"theme\":\"${st.theme}\",\"language\":\"${st.language}\",\"sleepSeconds\":${st.global_power.sleep_seconds},\"liveSyncMode\":${if st.live_sync_mode { "true" } else { "false" }}}")
+        return
+    }
+    if path == "/api/timeline" {
+        let tl_opt: Option<str> = try { .Some(std.sys.Fs.read_text("${st.data_dir}/year-timeline.json")?) } catch { _ => .None }
+        http_json(fd, "200 OK", tl_opt ?? "{\"entries\":[]}")
+        return
+    }
+    if path == "/api/done" && method == "GET" {
+        let b = std.bytes.Bytes.with_capacity(1024u64)
+        b.push_str("{\"ok\":true,\"items\":[")
+        for i in 0u64..st.done_items.len() {
+            if i > 0u64 { b.push_byte(44u8) }
+            b.push_str("{\"id\":${st.done_items[i].id},\"title\":")
+            j_esc(mut b, st.done_items[i].title)
+            b.push_str(",\"category\":\"${st.done_items[i].category}\"}")
+        }
+        b.push_str("]}")
+        http_json(fd, "200 OK", b.to_str() ?? "{}")
+        return
+    }
+    if path == "/api/intake" && method == "GET" {
+        let b = std.bytes.Bytes.with_capacity(1024u64)
+        b.push_str("{\"ok\":true,\"boxes\":[")
+        for i in 0u64..st.intake_boxes.len() {
+            if i > 0u64 { b.push_byte(44u8) }
+            b.push_str("{\"id\":\"${st.intake_boxes[i].id}\",\"label\":")
+            j_esc(mut b, st.intake_boxes[i].label)
+            b.push_str(",\"count\":${st.intake_boxes[i].count}}")
+        }
+        b.push_str("]}")
+        http_json(fd, "200 OK", b.to_str() ?? "{}")
+        return
+    }
+    if path == "/api/gallery" && method == "GET" {
+        let all = all_plugin_manifests()
+        let b = std.bytes.Bytes.with_capacity(2048u64)
+        b.push_str("{\"ok\":true,\"items\":[")
+        for i in 0u64..all.len() {
+            if i > 0u64 { b.push_byte(44u8) }
+            let p = all[i]
+            b.push_str("{\"id\":\"${p.id}\",\"name\":")
+            j_esc(mut b, p.name)
+            b.push_str(",\"mode\":\"${p.nominal_mode}\",\"previewUrl\":\"/api/plugins/${p.id}/preview.png\"}")
+        }
+        b.push_str("]}")
+        http_json(fd, "200 OK", b.to_str() ?? "{}")
         return
     }
     if path == "/api/preview/current.png" {
@@ -288,9 +583,10 @@ pub fn handle_http_request(mut st: AppState, fd: std.os.Fd, raw: str) needs { st
                 .None => "Done task",
             }
         } else { "Done task" }
-        st.done_items.push(DoneItem { id: st.next_id, title: ascii_fold_dk(title), category: "TASK", note: "", ts: std.sys.Clock.now() / 1000000000u64 })
-        st.live.done_headlines.push("[TASK] ${ascii_fold_dk(title)}")
+        st.done_items.push(DoneItem { id: st.next_id, title: title.clone(), category: "TASK", note: "", ts: std.sys.Clock.now() / 1000000000u64 })
+        st.live.done_headlines.push("[TASK] ${title}")
         st.next_id = st.next_id + 1u64
+        persist_done_log(st)
         let _r = render_and_cache_plugin(mut st, "daily-done-log", INKD_REFRESH_AUTO)
         http_json(fd, "200 OK", "{\"ok\":true,\"count\":${st.done_items.len()}}")
         return
@@ -307,6 +603,7 @@ pub fn handle_http_request(mut st: AppState, fd: std.os.Fd, raw: str) needs { st
                     break
                 }
             }
+            persist_intake_log(st)
             let _r = render_and_cache_plugin(mut st, "daily-intake-log", INKD_REFRESH_AUTO)
         }
         http_json(fd, "200 OK", "{\"ok\":true}")

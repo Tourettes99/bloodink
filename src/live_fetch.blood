@@ -239,14 +239,73 @@ priv fn parse_news_cache(raw_json: str, mut snap: LiveSnapshot) -> bool {
     for i in 0u64..n {
         if items.at_view(i) is .Some(it) {
             let sec = jv_str(it, "section") ?? "FAVRSKOV"
-            let title = ascii_fold_dk(jv_str(it, "title") ?? "")
-            let pub_lbl = ascii_fold_dk(jv_str(it, "publishedLabel") ?? "")
+            let title = jv_str(it, "title") ?? ""
+            let pub_lbl = jv_str(it, "publishedLabel") ?? ""
             if title.len() > 0u64 {
                 snap.news_items.push(NewsItem { section: sec, title, published: pub_lbl })
             }
         }
     }
     snap.news_items.len() > 0u64
+}
+
+pub fn persist_done_log(st: AppState) needs { std.sys.Fs } {
+    let yr = st.live.year
+    let mo = if st.live.month < 10u32 { "0${st.live.month}" } else { "${st.live.month}" }
+    let dy = if st.live.day < 10u32 { "0${st.live.day}" } else { "${st.live.day}" }
+    let key = "${yr}-${mo}-${dy}"
+    let b = std.bytes.Bytes.with_capacity(2048u64)
+    b.push_str("{\"days\":{\"${key}\":[")
+    for i in 0u64..st.done_items.len() {
+        if i > 0u64 { b.push_byte(44u8) }
+        let it = st.done_items[i]
+        b.push_str("{\"id\":\"${it.id}\",\"text\":")
+        std.json.push_str_with(mut b, it.title, std.json.PutStrOptions {})
+        b.push_str(",\"remaining\":")
+        std.json.push_str_with(mut b, it.note, std.json.PutStrOptions {})
+        b.push_str(",\"tag\":")
+        std.json.push_str_with(mut b, it.category, std.json.PutStrOptions {})
+        b.push_str(",\"time\":\"${format_hhmm(st.live.hour * 60u32 + st.live.minute)}\"}")
+    }
+    b.push_str("]}}")
+    let tmp = "${st.data_dir}/done-log.json.tmp"
+    let dst = "${st.data_dir}/done-log.json"
+    let _ok = try {
+        std.sys.write_text(tmp, b.to_str() ?? "{}")?
+        std.sys.Fs.rename(tmp, dst)?
+        true
+    } catch { _ => false }
+}
+
+pub fn persist_intake_log(st: AppState) needs { std.sys.Fs } {
+    let yr = st.live.year
+    let mo = if st.live.month < 10u32 { "0${st.live.month}" } else { "${st.live.month}" }
+    let dy = if st.live.day < 10u32 { "0${st.live.day}" } else { "${st.live.day}" }
+    let key = "${yr}-${mo}-${dy}"
+    let b = std.bytes.Bytes.with_capacity(2048u64)
+    b.push_str("{\"version\":2,\"boxes\":[")
+    for i in 0u64..st.intake_boxes.len() {
+        if i > 0u64 { b.push_byte(44u8) }
+        b.push_str("{\"id\":")
+        std.json.push_str_with(mut b, st.intake_boxes[i].id, std.json.PutStrOptions {})
+        b.push_str(",\"name\":")
+        std.json.push_str_with(mut b, st.intake_boxes[i].label, std.json.PutStrOptions {})
+        b.push_byte(125u8)
+    }
+    b.push_str("],\"days\":{\"${key}\":{\"counts\":{")
+    for i in 0u64..st.intake_boxes.len() {
+        if i > 0u64 { b.push_byte(44u8) }
+        std.json.push_str_with(mut b, st.intake_boxes[i].id, std.json.PutStrOptions {})
+        b.push_str(":${st.intake_boxes[i].count}")
+    }
+    b.push_str("}}}}")
+    let tmp = "${st.data_dir}/intake-log.json.tmp"
+    let dst = "${st.data_dir}/intake-log.json"
+    let _ok = try {
+        std.sys.write_text(tmp, b.to_str() ?? "{}")?
+        std.sys.Fs.rename(tmp, dst)?
+        true
+    } catch { _ => false }
 }
 
 pub fn load_news_from_cache(data_dir: str, mut snap: LiveSnapshot) -> bool needs { std.sys.Fs } {
@@ -280,14 +339,14 @@ pub fn fetch_live_favrskov_news(data_dir: str, mut snap: LiveSnapshot) -> bool n
                 if gt_opt is .Some(gt) {
                     if end_opt is .Some(en) {
                         if en > gt + 1u64 {
-                            let clean = ascii_fold_dk(strip_html_tags(htail[(gt + 1u64)..en]))
-                            if clean.len() >= 10u64 {
+            let title = strip_html_tags(htail[(gt + 1u64)..en])
+                            if title.len() >= 10u64 {
                                 let dup = false
                                 for k in 0u64..parsed.len() {
-                                    if parsed[k].title == clean { dup = true; break }
+                                    if parsed[k].title == title { dup = true; break }
                                 }
                                 if !dup {
-                                    parsed.push(NewsItem { section: "FAVRSKOV", title: clean, published: "LIVE" })
+                                    parsed.push(NewsItem { section: "FAVRSKOV", title, published: "LIVE" })
                                 }
                             }
                         }
@@ -326,7 +385,7 @@ pub fn load_morning_phrase(data_dir: str, day_of_year: u32, mut snap: LiveSnapsh
     snap.morning_total = total.to_u32()
     if arr.at_view(idx) is .Some(v) {
         if v.as_str() is .Some(ph) {
-            snap.morning_phrase = ascii_fold_dk(ph)
+            snap.morning_phrase = ph.clone()
         }
     }
 }
@@ -344,12 +403,12 @@ pub fn load_weather_cards_cache(data_dir: str, mut snap: LiveSnapshot) needs { s
     for i in 0u64..n {
         if cards.at_view(i) is .Some(card) {
             let cname = match card.get_view("city") {
-                .Some(co) => ascii_fold_dk(jv_str(co, "name") ?? "CITY"),
+                .Some(co) => jv_str(co, "name") ?? "CITY",
                 .None => "CITY",
             }
             let rare = match card.get_view("rarity") {
-                .Some(ro) => ascii_fold_dk(jv_str(ro, "tier") ?? (jv_str(ro, "label") ?? "NORMAL")),
-                .None => ascii_fold_dk(jv_str(card, "rarityLabel") ?? "NORMAL"),
+                .Some(ro) => jv_str(ro, "tier") ?? (jv_str(ro, "label") ?? "NORMAL"),
+                .None => jv_str(card, "rarityLabel") ?? "NORMAL",
             }
             let tc: i32 = match card.get_view("weather") {
                 .Some(wo) => match wo.get_view("temp") {
@@ -384,9 +443,9 @@ pub fn load_done_and_intake_from_legacy(mut st: AppState) needs { std.sys.Fs } {
                                 for j in 0u64..arr.len() {
                                     if st.done_items.len() >= 8u64 { break }
                                     if arr.at_view(j) is .Some(it) {
-                                        let txt = ascii_fold_dk(jv_str(it, "text") ?? "")
-                                        let tag = ascii_fold_dk(jv_str(it, "tag") ?? "TASK")
-                                        let rem = ascii_fold_dk(jv_str(it, "remaining") ?? "")
+                                        let txt = jv_str(it, "text") ?? ""
+                                        let tag = jv_str(it, "tag") ?? "TASK"
+                                        let rem = jv_str(it, "remaining") ?? ""
                                         if txt.len() > 0u64 {
                                             st.done_items.push(DoneItem { id: st.next_id, title: txt, category: tag, note: rem, ts: 0u64 })
                                             st.next_id = st.next_id + 1u64
@@ -413,7 +472,7 @@ pub fn load_done_and_intake_from_legacy(mut st: AppState) needs { std.sys.Fs } {
                 for i in 0u64..b_arr.len() {
                     if b_arr.at_view(i) is .Some(bx) {
                         let bid = jv_str(bx, "id") ?? ""
-                        let bname = ascii_fold_dk(jv_str(bx, "name") ?? bid)
+                        let bname = jv_str(bx, "name") ?? bid.clone()
                         if bid.len() > 0u64 {
                             loaded_boxes.push(IntakeBox { id: bid, label: bname, count: 0u32 })
                         }
@@ -453,7 +512,21 @@ pub fn load_playlists_from_legacy_state(mut st: AppState) needs { std.sys.Fs } {
         if find_plugin_manifest(ap) is .Some(_) { st.active_plugin_id = ap }
     }
     if jv_str(root, "activePlaylistId") is .Some(apl) { st.active_playlist_id = apl }
+    if jv_str(root, "fallbackPlaylistId") is .Some(fpl) { st.fallback_playlist_id = fpl }
     if jv_str(root, "rotationMode") is .Some(rm) { st.rotation_mode = rm }
+    if jv_bool(root, "scheduleEnabled") is .Some(se) { st.schedule_enabled = se }
+    if jv_bool(root, "autoPaceInWindow") is .Some(apw) { st.auto_pace = apw }
+    if jv_u64(root, "defaultSleepSeconds") is .Some(ds) { st.global_power.sleep_seconds = clamp_sleep_seconds(ds.to_u32()) }
+    if root.get_view("powerProfile") is .Some(gpv) {
+        if jv_u64(gpv, "sleepSeconds") is .Some(gs) { st.global_power.sleep_seconds = clamp_sleep_seconds(gs.to_u32()) }
+        if jv_bool(gpv, "activeWindowEnabled") is .Some(gw) { st.global_power.active_window_enabled = gw }
+        if jv_str(gpv, "windowStart") is .Some(ws) {
+            if parse_hhmm(ws) is .Some(wm) { st.global_power.window_start_min = wm }
+        }
+        if jv_str(gpv, "windowEnd") is .Some(we) {
+            if parse_hhmm(we) is .Some(wm2) { st.global_power.window_end_min = wm2 }
+        }
+    }
     if root.get_view("playlists") is .Some(pls_val) {
         match pls_val {
             .Object { keys, values } => {
@@ -473,16 +546,116 @@ pub fn load_playlists_from_legacy_state(mut st: AppState) needs { std.sys.Fs } {
                         }
                         let pp = st.global_power
                         if pv.get_view("powerProfile") is .Some(ppv) {
-                            if jv_u64(ppv, "sleepSeconds") is .Some(ss) { pp.sleep_seconds = ss.to_u32() }
+                            if jv_u64(ppv, "sleepSeconds") is .Some(ss) { pp.sleep_seconds = clamp_sleep_seconds(ss.to_u32()) }
                             if jv_bool(ppv, "enabled") is .Some(en) { pp.enabled = en }
                             if jv_bool(ppv, "activeWindowEnabled") is .Some(aw) { pp.active_window_enabled = aw }
+                            if jv_str(ppv, "windowStart") is .Some(ws) { if parse_hhmm(ws) is .Some(wm) { pp.window_start_min = wm } }
+                            if jv_str(ppv, "windowEnd") is .Some(we) { if parse_hhmm(we) is .Some(wm2) { pp.window_end_min = wm2 } }
                         }
-                        loaded.push(PlaylistDef { id: pid, name: pname, items, power: pp, rotation: make_rotation() })
+                        let rot = make_rotation()
+                        if pv.get_view("rotationState") is .Some(rsv) {
+                            if jv_u64(rsv, "cycle") is .Some(cy) { rot.cycle = std.num.max(1u64, cy).to_u32() }
+                            if jv_str(rsv, "lastPluginId") is .Some(lp) { rot.last_plugin_id = lp }
+                            if rsv.get_view("queue") is .Some(qv) {
+                                for qi in 0u64..qv.len() {
+                                    if qv.at_view(qi) is .Some(qit) { if qit.as_str() is .Some(qs) { rot.queue.push(qs) } }
+                                }
+                            }
+                            if rsv.get_view("seenInCycle") is .Some(sv) {
+                                for si in 0u64..sv.len() {
+                                    if sv.at_view(si) is .Some(sit) { if sit.as_str() is .Some(ss) { rot.seen_in_cycle.push(ss) } }
+                                }
+                            }
+                            if rsv.get_view("lastShown") is .Some(lsv) {
+                                match lsv {
+                                    .Object { keys: lk, values: lv } => {
+                                        for li in 0u64..lk.len() {
+                                            let cnt = jv_u64(lv[li], "count") ?? 0u64
+                                            rot.history.push(ShownRecord { plugin_id: lk[li].clone(), last_ts: li + 1u64, count: cnt.to_u32() })
+                                        }
+                                    }
+                                    _ => (),
+                                }
+                            }
+                        }
+                        loaded.push(PlaylistDef { id: pid, name: pname, items, power: pp, rotation: rot })
                     }
                     st.playlists = loaded
                 }
             }
             _ => (),
+        }
+    }
+    // Load ALL real schedules/bookings from legacy state.json
+    if root.get_view("schedules") is .Some(sch_arr) {
+        let loaded_s = Vec.new<ScheduleRule>()
+        for i in 0u64..sch_arr.len() {
+            if sch_arr.at_view(i) is .Some(sv) {
+                let sid = jv_str(sv, "id") ?? "sch-${i}"
+                let spid = jv_str(sv, "playlistId") ?? st.fallback_playlist_id.clone()
+                let slbl = jv_str(sv, "label") ?? spid.clone()
+                let stype = jv_str(sv, "type") ?? "custom"
+                let ut = jv_bool(sv, "useTime") ?? true
+                let uw = jv_bool(sv, "useWeekdays") ?? false
+                let um = jv_bool(sv, "useMonthDays") ?? false
+                let uy = jv_bool(sv, "useYearRange") ?? false
+                let smin = match jv_str(sv, "startTime") { .Some(st_s) => parse_hhmm(st_s) ?? 0u32, .None => 0u32 }
+                let emin = match jv_str(sv, "endTime") { .Some(en_s) => parse_hhmm(en_s) ?? 0u32, .None => 0u32 }
+                let wmask: u8 = 0u8
+                if sv.get_view("daysOfWeek") is .Some(dw) {
+                    for di in 0u64..dw.len() {
+                        if dw.at_view(di) is .Some(dv) {
+                            if dv.as_u64() is .Some(dayn) {
+                                if dayn < 7u64 { wmask = wmask | (1u8 << dayn.to_u8()) }
+                            }
+                        }
+                    }
+                }
+                if wmask == 0u8 { wmask = 0x7Fu8 }
+                let sm = (jv_u64(sv, "startMonth") ?? 1u64).to_u32()
+                let sd = (jv_u64(sv, "startDay") ?? 1u64).to_u32()
+                let em = (jv_u64(sv, "endMonth") ?? 12u64).to_u32()
+                let ed = (jv_u64(sv, "endDay") ?? 31u64).to_u32()
+                loaded_s.push(ScheduleRule {
+                    id: sid, playlist_id: spid, label: slbl, rule_type: stype,
+                    use_time: ut, use_weekdays: uw, use_month_days: um, use_year_range: uy,
+                    start_min: smin, end_min: emin, weekday_mask: wmask, month_day_mask: 0x7FFFFFFFu32,
+                    start_month: sm, start_day: sd, end_month: em, end_day: ed,
+                })
+            }
+        }
+        st.schedules = loaded_s
+    }
+    // Load profiles.json & settings.json (non-destructive)
+    let praw_opt: Option<str> = try { .Some(std.sys.Fs.read_text("${st.data_dir}/profiles.json")?) } catch { _ => .None }
+    if praw_opt is .Some(praw) {
+        let pdoc: Option<std.json.Value> = try { .Some(std.json.decode<std.json.Value>(praw)?) } catch { _ => .None }
+        if pdoc is .Some(pr) {
+            if jv_str(pr, "activeProfileId") is .Some(apid) { st.active_profile_id = apid }
+            if pr.get_view("profiles") is .Some(parr) {
+                let loaded_p = Vec.new<ProfileEntry>()
+                for i in 0u64..parr.len() {
+                    if parr.at_view(i) is .Some(pv) {
+                        loaded_p.push(ProfileEntry {
+                            id: jv_str(pv, "id") ?? "default",
+                            name: jv_str(pv, "name") ?? "Default",
+                            avatar: jv_str(pv, "avatar") ?? "FX",
+                            color: jv_str(pv, "color") ?? "#be123c",
+                            pin_hash: jv_str(pv, "pinHash") ?? "",
+                            is_primary: jv_bool(pv, "isPrimary") ?? false,
+                        })
+                    }
+                }
+                if loaded_p.len() > 0u64 { st.profiles = loaded_p }
+            }
+        }
+    }
+    let sraw_opt: Option<str> = try { .Some(std.sys.Fs.read_text("${st.data_dir}/settings.json")?) } catch { _ => .None }
+    if sraw_opt is .Some(sraw) {
+        let sdoc: Option<std.json.Value> = try { .Some(std.json.decode<std.json.Value>(sraw)?) } catch { _ => .None }
+        if sdoc is .Some(sr) {
+            if jv_str(sr, "theme") is .Some(th) { st.theme = if th == "light" { "light" } else { "dark" } }
+            if jv_str(sr, "language") is .Some(lg) { st.language = if lg == "da" { "da" } else { "en" } }
         }
     }
 }
@@ -498,6 +671,20 @@ pub fn hydrate_all_live_and_legacy(mut st: AppState, live_network: bool) needs {
     st.live.card_pack_count = st.card_packs_opened
 
     load_playlists_from_legacy_state(mut st)
+    // Auto-select scheduled playlist for right now if enabled
+    if st.schedule_enabled && st.schedules.len() > 0u64 {
+        let now_t = SimpleTime {
+            year: yr,
+            month: mo,
+            day: dy,
+            weekday: ((doy + 3u32) % 7u32), // accurate for 2026 (Jan 1 = Thu=4)
+            minute_of_day: hr * 60u32 + mn,
+        }
+        let sched_pl = resolve_active_playlist(st.schedules.view_of(), now_t, st.fallback_playlist_id)
+        if find_playlist_idx(st, sched_pl) is .Some(_) {
+            st.active_playlist_id = sched_pl
+        }
+    }
     load_done_and_intake_from_legacy(mut st)
     load_morning_phrase(st.data_dir, doy, mut st.live)
     load_weather_cards_cache(st.data_dir, mut st.live)

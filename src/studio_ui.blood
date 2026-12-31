@@ -22,17 +22,53 @@ pub fn studio_shell_html(active_route: str, title: str, body_html: str, st: AppS
 pub fn render_studio_page(route: str, st: AppState) -> str {
     if route == "/" {
         let all = all_plugin_manifests()
-        let b = std.bytes.Bytes.with_capacity(4096u64)
+        let b = std.bytes.Bytes.with_capacity(6144u64)
         b.push_str("<div style=\"display:grid;grid-template-columns:1.5fr 1fr;gap:18px;align-items:start\">")
-        b.push_str("<div class=\"card\"><h2 style=\"margin:0 0 10px\">Live 1:1 E-Paper Preview (800&times;480)</h2><img id=\"prev\" class=\"frame\" src=\"/api/preview/current.png\" alt=\"E-Paper Preview\"><div style=\"display:flex;gap:8px;flex-wrap:wrap;margin-top:12px\"><button class=\"btn\" onclick=\"act('/api/playlist/step?dir=prev')\">Prev</button><button class=\"btn\" onclick=\"act('/api/playlist/step?dir=next')\">Next</button><button class=\"btn\" onclick=\"act('/api/plugins/${st.active_plugin_id}/render')\">Re-render</button><button class=\"btn sec\" onclick=\"act('/api/device/clean')\">Clean Display</button><button class=\"btn sec\" onclick=\"toggleRaw()\">Raw / E-Ink</button></div><p class=\"muted\" id=\"msg\" style=\"margin-top:8px\">Zero Chromium &middot; Zero Node.js &middot; Pure Blood adaptive encoder active.</p></div>")
-        b.push_str("<div class=\"card\"><h3 style=\"margin:0 0 10px\">17 Pure-Blood Plugins</h3><div style=\"display:grid;gap:6px;max-height:480px;overflow:auto\">")
+        b.push_str("<div class=\"card\"><div style=\"display:flex;justify-content:space-between;align-items:center;margin-bottom:8px\"><h2 style=\"margin:0\">Live 1:1 E-Paper Preview (800&times;480)</h2><span class=\"pill\">${if st.schedule_enabled { "SCHED ON" } else { "SCHED OFF" }}</span></div><img id=\"prev\" class=\"frame\" src=\"/api/preview/current.png\" alt=\"E-Paper Preview\"><div style=\"display:flex;gap:8px;flex-wrap:wrap;margin-top:12px\"><button class=\"btn\" onclick=\"act('/api/playlist/step?dir=prev')\">Prev</button><button class=\"btn\" onclick=\"act('/api/playlist/step?dir=next')\">Next</button><button class=\"btn\" onclick=\"act('/api/plugins/${st.active_plugin_id}/render')\">Re-render</button><button class=\"btn sec\" onclick=\"act('/api/live/refresh')\">Refresh Live</button><button class=\"btn sec\" onclick=\"act('/api/device/clean')\">Clean Display</button><button class=\"btn sec\" onclick=\"toggleRaw()\">Raw / E-Ink</button></div><p class=\"muted\" id=\"msg\" style=\"margin-top:8px\">Open-Meteo: <b>${st.live.temp_c}&deg;C</b> (${st.live.wind_ms} m/s) &middot; Din Avis: <b>${st.live.news_items.len()} headlines</b> &middot; Phrases: <b>${st.live.morning_total}</b> &middot; OTA: <b>v${st.ota_version}</b></p><div style=\"margin-top:12px;border-top:1px solid rgba(128,128,128,0.2);padding-top:10px\"><b>Playlists (${st.playlists.len()}):</b> <div style=\"display:flex;gap:6px;flex-wrap:wrap;margin-top:6px\">")
+        for pi in 0u64..st.playlists.len() {
+            let pl = st.playlists[pi]
+            let cls = if pl.id == st.active_playlist_id { "btn" } else { "btn sec" }
+            b.push_str("<button class=\"${cls}\" onclick=\"act('/api/playlists/${pl.id}/select')\">${pl.name} (${pl.items.len()})</button>")
+        }
+        b.push_str("</div></div></div>")
+        b.push_str("<div class=\"card\"><div style=\"display:flex;justify-content:space-between;align-items:center;margin-bottom:8px\"><h3 style=\"margin:0\">17 Pure-Blood Plugins</h3><button class=\"btn sec\" onclick=\"act('/api/rotation/reset')\">New Cycle</button></div><div style=\"display:grid;gap:6px;max-height:520px;overflow:auto\">")
         for i in 0u64..all.len() {
             let p = all[i]
             let mark = if p.id == st.active_plugin_id { " *" } else { "" }
-            b.push_str("<div style=\"display:flex;justify-content:space-between;align-items:center;border:1px solid rgba(128,128,128,0.2);padding:7px 10px;border-radius:8px\"><div><b style=\"font-size:13px\">${p.name}${mark}</b><div class=\"muted\">${p.nominal_mode} &middot; ${p.profile_hint}</div></div><button class=\"btn sec\" onclick=\"show('${p.id}')\">Show</button></div>")
+            b.push_str("<div style=\"display:flex;justify-content:space-between;align-items:center;border:1px solid rgba(128,128,128,0.2);padding:7px 10px;border-radius:8px;gap:6px\"><div><b style=\"font-size:13px\">${p.name}${mark}</b><div class=\"muted\">${p.nominal_mode} &middot; ${p.profile_hint}</div></div><div style=\"display:flex;gap:4px\"><button class=\"btn sec\" onclick=\"act('/api/plugins/${p.id}/peek')\">1m</button><button class=\"btn sec\" onclick=\"show('${p.id}')\">Show</button></div></div>")
         }
         b.push_str("</div></div></div><script>let raw=false;async function act(u){let r=await fetch(u,{method:'POST'});let j=await r.json();document.getElementById('msg').textContent=JSON.stringify(j);document.getElementById('prev').src='/api/preview/current.png?t='+Date.now();}async function show(id){await act('/api/plugins/'+id+'/activate');}function toggleRaw(){raw=!raw;document.getElementById('prev').src=(raw?'/api/plugins/${st.active_plugin_id}/raw.png':'/api/preview/current.png')+'?t='+Date.now();}</script>")
         return studio_shell_html("/", "Studio", b.to_str() ?? "", st)
+    }
+    if route == "/profiles" {
+        let b = std.bytes.Bytes.with_capacity(2048u64)
+        b.push_str("<h2>Who's using BloodInk?</h2><div class=\"grid\">")
+        for i in 0u64..st.profiles.len() {
+            let pr = st.profiles[i]
+            let lock = if pr.pin_hash.len() > 0u64 { " [PIN]" } else { "" }
+            b.push_str("<div class=\"card\" style=\"text-align:center;border-top:4px solid ${pr.color}\"><div style=\"font-size:42px;font-weight:800;margin:8px 0\">${pr.avatar}</div><h3>${pr.name}${lock}</h3><button class=\"btn${if pr.id == st.active_profile_id { "" } else { " sec" }}\" onclick=\"sw('${pr.id}',${if pr.pin_hash.len() > 0u64 { "true" } else { "false" }})\">${if pr.id == st.active_profile_id { "Active" } else { "Switch" }}</button></div>")
+        }
+        b.push_str("</div><script>async function sw(id,hp){let pin=hp?prompt('Enter 4-digit PIN:'):'';if(hp&&pin===null)return;let r=await fetch('/api/profiles/switch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id,pin:pin||''})});let j=await r.json();if(!j.ok)alert(j.error||'Failed');else location.reload();}</script>")
+        return studio_shell_html("/profiles", "Profiles", b.to_str() ?? "", st)
+    }
+    if route == "/calendar" {
+        let b = std.bytes.Bytes.with_capacity(2048u64)
+        b.push_str("<div class=\"card\"><div style=\"display:flex;justify-content:space-between;align-items:center\"><h2>Schedules &amp; Bookings (${st.schedules.len()})</h2><button class=\"btn\" onclick=\"fetch('/api/schedules/settings',{method:'POST'}).then(()=>location.reload())\">${if st.schedule_enabled { "Disable Scheduler" } else { "Enable Scheduler" }}</button></div><table><tr><th>Label</th><th>Playlist</th><th>Window</th><th>Filters</th></tr>")
+        for i in 0u64..st.schedules.len() {
+            let s = st.schedules[i]
+            b.push_str("<tr><td><b>${s.label}</b></td><td><span class=\"pill\">${s.playlist_id}</span></td><td>${format_hhmm(s.start_min)}&ndash;${format_hhmm(s.end_min)}</td><td>${if s.use_weekdays { "Weekdays " } else { "" }}${if s.use_year_range { "YearRange" } else { "" }}</td></tr>")
+        }
+        b.push_str("</table><p class=\"muted\">Fallback playlist: <b>${st.fallback_playlist_id}</b></p></div>")
+        return studio_shell_html("/calendar", "Bookings", b.to_str() ?? "", st)
+    }
+    if route == "/timeline" {
+        return studio_shell_html("/timeline", "Timeline", "<div class=\"card\"><h2>Year Display Timeline</h2><p class=\"muted\">Backed by your migrated <code>data/year-timeline.json</code>.</p><pre id=\"tl\" style=\"max-height:420px;overflow:auto;font-size:12px\">Loading...</pre></div><script>fetch('/api/timeline').then(r=>r.json()).then(d=>{document.getElementById('tl').textContent=JSON.stringify(d,null,2).slice(0,8000);});</script>", st)
+    }
+    if route == "/backup" {
+        return studio_shell_html("/backup", "Backup & Restore", "<div class=\"card\"><h2>Backup &amp; Restore</h2><p class=\"muted\">BloodInk protects your migrated legacy <code>data/state.json</code> by saving runtime snapshots to <code>data/bloodink-state.json</code>.</p><a class=\"btn\" href=\"/api/backup/export\" download=\"bloodink-backup.json\">Download JSON Backup</a></div>", st)
+    }
+    if route == "/settings" {
+        return studio_shell_html("/settings", "Settings", "<div class=\"card\"><h2>Settings</h2><p class=\"muted\">Sleep interval: <b>${st.global_power.sleep_seconds}s</b> &middot; Live sync mode: <b>${st.live_sync_mode}</b> &middot; OTA staged: <b>v${st.ota_version}</b></p><div style=\"display:flex;gap:8px;flex-wrap:wrap\"><button class=\"btn\" onclick=\"sp(3600)\">1h Battery Saver</button><button class=\"btn sec\" onclick=\"sp(300)\">5m Balanced</button><button class=\"btn sec\" onclick=\"ls()\">Toggle Live Sync (20s)</button></div></div><script>async function sp(s){await fetch('/api/power',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sleepSeconds:s})});location.reload();}async function ls(){await fetch('/api/power',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({liveSyncMode:${if st.live_sync_mode { "false" } else { "true" }}})});location.reload();}</script>", st)
     }
     if route == "/gallery" {
         let all = all_plugin_manifests()

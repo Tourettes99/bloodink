@@ -38,14 +38,8 @@ pub fn render_favrskov_news(ctx: PluginRenderCtx, mut c: Canvas) {
         let title_raw = if i < ctx.news.len() { ctx.news[i].title } else { fallback_hl[i] }
         let sec_raw = if i < ctx.news.len() { ctx.news[i].section } else { "FAVRSKOV" }
         let pub_raw = if i < ctx.news.len() { ctx.news[i].published } else { news_tag }
-        // Wrap cleanly onto 2 lines (max 48 chars/line at scale=2)
-        let l1 = if title_raw.len() > 48u64 { title_raw[0u64..48u64].clone() } else { title_raw.clone() }
-        let l2 = if title_raw.len() > 48u64 {
-            let end = std.num.min(title_raw.len(), 96u64)
-            title_raw[48u64..end].trim()
-        } else { "" }
-        draw_text_bold(mut c, 154i64, sy + 20i64, l1, 2i64, 18u8)
-        if l2.len() > 0u64 { draw_text_bold(mut c, 154i64, sy + 42i64, l2, 2i64, 18u8) }
+        // Word-aware UTF-8 wrapping with real Danish Æ/Ø/Å glyphs!
+        draw_text_wrapped(mut c, 154i64, sy + 20i64, 48u64, 2u64, title_raw, 2i64, 18u8)
         draw_text(mut c, 154i64, sy + 76i64, "${sec_raw}  |  ${pub_raw}  |  DINAVIS.DK/FAVRSKOV", 1i64, 80u8)
     }
 }
@@ -57,12 +51,8 @@ pub fn render_morning_phrases(ctx: PluginRenderCtx, mut c: Canvas) {
     draw_text_bold(mut c, 54i64, 58i64, "GOOD MORNING ${ctx.morning_total}  //  #${ctx.day_of_year}", 2i64, 0u8)
     draw_line(mut c, 54i64, 88i64, 746i64, 88i64, 2i64, 0u8)
 
-    let p = ctx.morning_phrase
-    let pl1 = if p.len() > 36u64 { p[0u64..36u64].clone() } else { p.clone() }
-    let pl2 = if p.len() > 36u64 { p[36u64..std.num.min(p.len(), 72u64)].trim() } else { "" }
-    draw_text_bold(mut c, 54i64, 168i64, pl1, 3i64, 0u8)
-    if pl2.len() > 0u64 { draw_text_bold(mut c, 54i64, 206i64, pl2, 3i64, 0u8) }
-    draw_text(mut c, 54i64, 270i64, "COPENHAGEN ROTATION  |  ${ctx.morning_total} PHRASES LOADED", 2i64, 0u8)
+    draw_text_wrapped(mut c, 54i64, 156i64, 34u64, 4u64, ctx.morning_phrase, 3i64, 0u8)
+    draw_text(mut c, 54i64, 310i64, "COPENHAGEN ROTATION  |  ${ctx.morning_total} PHRASES LOADED", 2i64, 0u8)
 
     draw_line(mut c, 54i64, 380i64, 746i64, 380i64, 2i64, 0u8)
     draw_text_bold(mut c, 54i64, 404i64, "TIME ${format_hhmm(ctx.hour * 60u32 + ctx.minute)}   BATTERY ${ctx.battery_pct}%", 2i64, 0u8)

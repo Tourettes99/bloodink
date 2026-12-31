@@ -459,6 +459,16 @@ pub fn handle_http_request(mut st: AppState, fd: std.os.Fd, raw: str) needs { st
         http_json(fd, "200 OK", tl_opt ?? "{\"entries\":[]}")
         return
     }
+    if path == "/api/health/csv" {
+        let b = std.bytes.Bytes.with_capacity(2048u64)
+        b.push_str("timestamp,kind,message\n")
+        for i in 0u64..st.health_log.len() {
+            b.push_str("${st.health_log[i].ts},${st.health_log[i].kind},\"${st.health_log[i].message}\"\n")
+        }
+        let bytes: [u8] = b.to_str() ?? ""
+        http_send(fd, "200 OK", "text/csv; charset=utf-8", bytes)
+        return
+    }
     if path == "/api/done" && method == "GET" {
         let b = std.bytes.Bytes.with_capacity(1024u64)
         b.push_str("{\"ok\":true,\"items\":[")
@@ -577,14 +587,11 @@ pub fn handle_http_request(mut st: AppState, fd: std.os.Fd, raw: str) needs { st
     }
     if path == "/api/done" && method == "POST" {
         let parsed: Option<std.json.Value> = try { .Some(std.json.decode<std.json.Value>(body)?) } catch { _ => .None }
-        let title = if body.len() > 0u64 {
-            match parsed {
-                .Some(doc) => jv_str(doc, "title") ?? "Done task",
-                .None => "Done task",
-            }
-        } else { "Done task" }
-        st.done_items.push(DoneItem { id: st.next_id, title: title.clone(), category: "TASK", note: "", ts: std.sys.Clock.now() / 1000000000u64 })
-        st.live.done_headlines.push("[TASK] ${title}")
+        let title = match parsed { .Some(doc) => jv_str(doc, "title") ?? "Done task", .None => "Done task" }
+        let cat = match parsed { .Some(doc) => jv_str(doc, "category") ?? "OPGAVE", .None => "OPGAVE" }
+        let rem = match parsed { .Some(doc) => jv_str(doc, "remaining") ?? "", .None => "" }
+        st.done_items.push(DoneItem { id: st.next_id, title: title.clone(), category: cat.clone(), note: rem, ts: std.sys.Clock.now() / 1000000000u64 })
+        st.live.done_headlines.push("[${cat}] ${title}")
         st.next_id = st.next_id + 1u64
         persist_done_log(st)
         let _r = render_and_cache_plugin(mut st, "daily-done-log", INKD_REFRESH_AUTO)
@@ -607,6 +614,11 @@ pub fn handle_http_request(mut st: AppState, fd: std.os.Fd, raw: str) needs { st
             let _r = render_and_cache_plugin(mut st, "daily-intake-log", INKD_REFRESH_AUTO)
         }
         http_json(fd, "200 OK", "{\"ok\":true}")
+        return
+    }
+    if path == "/api/cards" && method == "GET" {
+        let wc_opt: Option<str> = try { .Some(std.sys.Fs.read_text("${st.data_dir}/weather-cards.json")?) } catch { _ => .None }
+        http_json(fd, "200 OK", wc_opt ?? "{\"version\":1,\"packCount\":0,\"cards\":[]}")
         return
     }
     if path == "/api/cards/open-pack" && method == "POST" {

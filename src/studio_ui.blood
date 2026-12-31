@@ -1,112 +1,319 @@
 namespace bloodink
 
 // ============================================================================
-// BloodInk Embedded Web Studio UI & Mobile Companion Pages (100% Pure Blood)
-// Zero external HTML/CSS/JS files on disk — served straight from memory!
-// Routes: /, /profiles, /gallery, /timeline, /calendar, /inspiration, /saved,
-//         /sketch, /themes, /recharge, /health, /backup, /settings,
-//         /done, /intake, /cards
+// BloodInk 2.0 Luxury Embedded Web Studio & Full-Color Mobile Companion Apps
+// 100% Pure Blood — zero external HTML/CSS/JS files on disk!
+// Styled directly with the user's custom obsidian-plum + orchid theme
+// (#100b13 bg, #2b1f32 cards, #40304b borders, #ef7be7 orchid, #54dea0 emerald,
+// #f5b53d amber) with instant Light/Dark/Preset switching & localStorage sync.
 // ============================================================================
 
 pub fn studio_shell_html(active_route: str, title: str, body_html: str, st: AppState) -> str {
     let is_light = st.theme == "light"
-    let bg = if is_light { "#f4f3ee" } else { "#0f0d13" }
-    let card = if is_light { "#ffffff" } else { "#1a1721" }
-    let ink = if is_light { "#141413" } else { "#f2f0f5" }
-    let muted = if is_light { "#5c5a56" } else { "#9c96a8" }
-    let border = if is_light { "#d8d5cc" } else { "#2e2938" }
-    let accent = "#be123c"
-    "<!doctype html><html lang=\"${st.language}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>BloodInk — ${title}</title><style>*{box-sizing:border-box}body{margin:0;background:${bg};color:${ink};font-family:system-ui,-apple-system,Segoe UI,sans-serif}header{display:flex;align-items:center;justify-content:space-between;padding:12px 20px;border-bottom:1px solid ${border};background:${card};position:sticky;top:0;z-index:10}.brand{font-weight:800;letter-spacing:-0.02em;display:flex;gap:8px;align-items:center}.dot{width:10px;height:10px;border-radius:99px;background:${accent}}nav{display:flex;flex-wrap:wrap;gap:6px;padding:10px 20px;border-bottom:1px solid ${border};background:${bg}}nav a{color:${muted};text-decoration:none;font-size:13px;font-weight:600;padding:5px 10px;border-radius:8px;border:1px solid transparent}nav a:hover,nav a.on{color:${ink};border-color:${border};background:${card}}main{max-width:1180px;margin:0 auto;padding:22px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}.card{background:${card};border:1px solid ${border};border-radius:14px;padding:16px}.frame{width:100%;max-width:800px;aspect-ratio:800/480;border:2px solid ${border};border-radius:8px;background:#f4f3ee;display:block;image-rendering:pixelated}.btn{background:${accent};color:#fff;border:none;padding:8px 14px;border-radius:8px;font-weight:700;cursor:pointer;font-size:13px}.btn.sec{background:transparent;color:${ink};border:1px solid ${border}}.pill{display:inline-block;padding:3px 9px;border-radius:99px;font-size:11px;font-weight:700;background:${border};color:${ink}}.muted{color:${muted};font-size:13px}table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid ${border};text-align:left;font-size:13px}</style></head><body><header><div class=\"brand\"><span class=\"dot\"></span>BloodInk v${BLOODINK_VERSION} <span class=\"pill\">100% PURE .BLOOD</span></div><div class=\"muted\">Active: <b>${st.active_plugin_id}</b> &middot; FW v${BLOODINK_FW_VERSION} &middot; Route: ${active_route}</div></header><nav><a href=\"/\" class=\"${if active_route == "/" { "on" } else { "" }}\">Studio</a><a href=\"/profiles\">Profiles</a><a href=\"/gallery\">Gallery</a><a href=\"/timeline\">Timeline</a><a href=\"/calendar\">Calendar</a><a href=\"/inspiration\">Inspiration</a><a href=\"/saved\">Saved</a><a href=\"/sketch\">Sketchpad</a><a href=\"/themes\">Themes</a><a href=\"/recharge\">Recharge</a><a href=\"/health\">Health</a><a href=\"/backup\">Backup</a><a href=\"/settings\">Settings</a><a href=\"/done\">Done</a><a href=\"/intake\">Intake</a><a href=\"/cards\">Cards</a></nav><main>${body_html}</main></body></html>"
+    let bg = if is_light { "#f3f1ec" } else { "#100b13" }
+    let bg_glow = if is_light { "radial-gradient(circle at 20% 0%,#fff 0%,#f3f1ec 60%)" } else { "radial-gradient(circle at 50% -10%,#2b1636 0%,#100b13 55%)" }
+    let card = if is_light { "#ffffff" } else { "#221829" }
+    let card2 = if is_light { "#faf9f5" } else { "#2d2036" }
+    let ink = if is_light { "#151318" } else { "#eeedf2" }
+    let muted = if is_light { "#655f6e" } else { "#ada1b5" }
+    let border = if is_light { "#dbd6e0" } else { "#40304b" }
+    let topbar = if is_light { "#ffffff" } else { "#0e0911" }
+    let accent = if is_light { "#b520a8" } else { "#ef7be7" }
+    let accent_ink = if is_light { "#ffffff" } else { "#141016" }
+    let green = "#54dea0"
+    let amber = "#f5b53d"
+
+    let css = ":root{--bg:${bg};--card:${card};--card2:${card2};--ink:${ink};--muted:${muted};--border:${border};--topbar:${topbar};--accent:${accent};--accent-ink:${accent_ink};--green:${green};--amber:${amber};--r:14px}*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}body{margin:0;min-height:100vh;background:${bg_glow};background-attachment:fixed;color:var(--ink);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.45}header.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 22px;background:var(--topbar);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:40;backdrop-filter:blur(10px)}.brand{display:flex;align-items:center;gap:10px;font-weight:900;font-size:17px;letter-spacing:-0.02em}.dot{width:11px;height:11px;border-radius:99px;background:var(--accent);box-shadow:0 0 14px var(--accent)}.badge{font-size:10.5px;font-weight:800;padding:3px 9px;border-radius:99px;border:1px solid var(--border);background:var(--card);color:var(--accent);letter-spacing:0.04em}.badge.live{color:var(--green);border-color:rgba(84,222,160,0.45)}.top-meta{display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--muted);flex-wrap:wrap}nav.bar{display:flex;gap:6px;flex-wrap:wrap;padding:9px 22px;border-bottom:1px solid var(--border);background:rgba(16,11,19,0.55)}.nav-a{color:var(--muted);text-decoration:none;font-size:12.5px;font-weight:700;padding:6px 11px;border-radius:10px;border:1px solid transparent;transition:all .15s}.nav-a:hover{color:var(--ink);background:var(--card)}.nav-a.on{color:var(--accent-ink);background:var(--accent);border-color:var(--accent)}main{max-width:1280px;margin:0 auto;padding:22px 20px 60px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:16px}.card{background:var(--card);border:1px solid var(--border);border-radius:var(--r);padding:18px;box-shadow:0 12px 32px rgba(0,0,0,0.28)}.bezel{background:linear-gradient(160deg,#2c2035,#17101d);border:2px solid #4c3959;border-radius:20px;padding:18px;box-shadow:0 18px 46px rgba(0,0,0,0.45)}.screen-wrap{background:#f4f3ee;border:2px solid #0d0a10;border-radius:10px;overflow:hidden;box-shadow:inset 0 0 0 1px rgba(0,0,0,0.15)}.frame{width:100%;aspect-ratio:800/480;display:block;image-rendering:auto;background:#f4f3ee}.btn{background:var(--accent);color:var(--accent-ink);border:1px solid var(--accent);padding:8px 14px;border-radius:10px;font-weight:800;font-size:12.5px;cursor:pointer;transition:transform .12s,opacity .12s;display:inline-flex;align-items:center;gap:6px;text-decoration:none}.btn:hover{opacity:.92;transform:translateY(-1px)}.btn:active{transform:scale(.97)}.btn.sec{background:var(--card2);color:var(--ink);border:1px solid var(--border)}.btn.warn{background:rgba(245,181,61,0.16);color:var(--amber);border:1px solid rgba(245,181,61,0.5)}.btn.sm{padding:5px 10px;font-size:11.5px;border-radius:8px}.pill{display:inline-block;padding:3px 9px;border-radius:99px;font-size:11px;font-weight:800;background:var(--card2);border:1px solid var(--border);color:var(--ink)}.pill.ok{color:var(--green);border-color:rgba(84,222,160,.45)}.pill.gold{color:var(--amber);border-color:rgba(245,181,61,.45)}.muted{color:var(--muted);font-size:13px}.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}.kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:10px}.kpi{background:var(--card2);border:1px solid var(--border);border-radius:12px;padding:12px}.kpi b{display:block;font-size:22px;letter-spacing:-0.02em;color:var(--ink)}.kpi span{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}table{width:100%;border-collapse:collapse}td,th{padding:10px 8px;border-bottom:1px solid var(--border);text-align:left;font-size:13px}th{color:var(--muted);text-transform:uppercase;font-size:11px;letter-spacing:.06em}input,select,textarea{background:var(--card2);color:var(--ink);border:1px solid var(--border);border-radius:10px;padding:9px 12px;font-family:inherit;font-size:13.5px}input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(239,123,231,0.18)}@media(max-width:920px){.studio-grid{grid-template-columns:1fr!important}}"
+
+    let nav_html = "<a href=\"/\" class=\"nav-a${if active_route == "/" { " on" } else { "" }}\">Studio</a><a href=\"/cards\" class=\"nav-a${if active_route == "/cards" { " on" } else { "" }}\">Cards</a><a href=\"/gallery\" class=\"nav-a${if active_route == "/gallery" { " on" } else { "" }}\">Gallery</a><a href=\"/done\" class=\"nav-a${if active_route == "/done" { " on" } else { "" }}\">Done</a><a href=\"/intake\" class=\"nav-a${if active_route == "/intake" { " on" } else { "" }}\">Intake</a><a href=\"/calendar\" class=\"nav-a${if active_route == "/calendar" { " on" } else { "" }}\">Bookings</a><a href=\"/timeline\" class=\"nav-a${if active_route == "/timeline" { " on" } else { "" }}\">Timeline</a><a href=\"/profiles\" class=\"nav-a${if active_route == "/profiles" { " on" } else { "" }}\">Profiles</a><a href=\"/themes\" class=\"nav-a${if active_route == "/themes" { " on" } else { "" }}\">Themes</a><a href=\"/sketch\" class=\"nav-a${if active_route == "/sketch" { " on" } else { "" }}\">Sketchpad</a><a href=\"/recharge\" class=\"nav-a${if active_route == "/recharge" { " on" } else { "" }}\">Recharge</a><a href=\"/health\" class=\"nav-a${if active_route == "/health" { " on" } else { "" }}\">Health</a><a href=\"/backup\" class=\"nav-a${if active_route == "/backup" { " on" } else { "" }}\">Backup</a><a href=\"/settings\" class=\"nav-a${if active_route == "/settings" { " on" } else { "" }}\">Settings</a>"
+
+    let theme_js = "<script>try{const t=JSON.parse(localStorage.getItem('bloodink_theme')||'null');if(t){const r=document.documentElement.style;for(const k in t)r.setProperty(k,t[k]);}}catch{}</script>"
+
+    "<!doctype html><html lang=\"${st.language}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>BloodInk 2.0 — ${title}</title><style>${css}</style>${theme_js}</head><body><header class=\"top\"><div class=\"brand\"><span class=\"dot\"></span>BloodInk <span style=\"color:var(--accent)\">2.0</span><span class=\"badge\">100% .BLOOD</span><span class=\"badge live\">11 MB RAM &middot; OTA v${st.ota_version}</span></div><div class=\"top-meta\"><span>Hammel <b>${st.live.temp_c}&deg;C</b> (${st.live.wind_ms} m/s)</span><span class=\"pill ok\">${if st.live.weather_live { "LIVE" } else { "CACHE" }}</span><span class=\"pill\">${st.active_plugin_id}</span></div></header><nav class=\"bar\">${nav_html}</nav><main>${body_html}</main></body></html>"
+}
+
+priv fn render_cards_page(st: AppState) -> str {
+    let html = """
+<style>
+.cards-hero{background:linear-gradient(145deg,#1f142a 0%,#120c18 100%);border:1px solid var(--border);border-radius:18px;padding:22px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:18px;margin-bottom:18px}
+.pack-foil{width:236px;height:148px;border-radius:16px;padding:3px;background:linear-gradient(135deg,#243b6b 0%,#54dea0 32%,#ef7be7 66%,#f5b53d 100%);box-shadow:0 16px 38px rgba(0,0,0,.55),0 0 28px rgba(239,123,231,.25);cursor:pointer;transition:transform .2s}
+.pack-foil:hover{transform:translateY(-3px) scale(1.025)}
+.pack-in{width:100%;height:100%;border-radius:13px;background:radial-gradient(circle at 28% 20%,rgba(239,123,231,.25),rgba(13,9,18,.94) 70%);display:flex;flex-direction:column;justify-content:center;align-items:center;position:relative;overflow:hidden;text-align:center;padding:12px}
+.pack-in::after{content:"";position:absolute;inset:-45%;background:linear-gradient(115deg,transparent 35%,rgba(255,255,255,.22) 50%,transparent 65%);animation:swp 3.2s infinite linear}
+@keyframes swp{0%{transform:translateX(-60%)}100%{transform:translateX(60%)}}
+.chip-bar{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:16px}
+.chip{background:var(--card2);color:var(--muted);border:1px solid var(--border);padding:6px 12px;border-radius:99px;font-size:12px;font-weight:800;cursor:pointer}
+.chip.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.cgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(216px,1fr));gap:16px}
+.cshell{border-radius:16px;padding:4px;cursor:pointer;transition:transform .18s,box-shadow .18s;background:linear-gradient(145deg,#d8dde8,#9aa5bb);box-shadow:0 12px 26px rgba(0,0,0,.42)}
+.cshell:hover{transform:translateY(-5px) scale(1.015)}
+.cshell.tier-unusual{background:linear-gradient(135deg,#8ec5fc 0%,#e0c3fc 50%,#54dea0 100%);box-shadow:0 12px 28px rgba(84,222,160,.25)}
+.cshell.tier-phenomenon{background:linear-gradient(135deg,#38d9e8 0%,#9b5cff 40%,#ef7be7 72%,#f5c95c 100%);box-shadow:0 14px 32px rgba(155,92,255,.38)}
+.cshell.tier-record{background:linear-gradient(135deg,#ffe082,#f59e0b,#ff3d77,#00e5ff,#ffe57f);background-size:220% 220%;animation:holo 4s ease infinite;box-shadow:0 14px 36px rgba(245,201,92,.48)}
+@keyframes holo{0%{background-position:0% 50%}50%{background-position:100% 50%}100%{background-position:0% 50%}}
+.cbody{background:#14101c;color:#f5f2fa;border-radius:12px;overflow:hidden;display:flex;flex-direction:column;height:100%}
+.cshell.tier-normal .cbody{background:#f7f5f0;color:#15131a}
+.chead{display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-bottom:1px solid rgba(128,128,128,.22);gap:6px}
+.ccity{font-size:13px;font-weight:900;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ccountry{font-size:10.5px;opacity:.7;font-weight:700}
+.ctemp{font-size:18px;font-weight:900;letter-spacing:-0.03em;line-height:1}
+.cstars{font-size:10px;letter-spacing:1px;color:#f5c95c;text-align:right}
+.cart{width:100%;height:142px;display:block}
+.cfoot{padding:8px 10px 10px;font-size:11.5px;display:flex;flex-direction:column;gap:4px}
+.crow{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.ctag{font-size:10px;font-weight:900;padding:2px 7px;border-radius:99px;background:rgba(239,123,231,.18);color:#ef7be7;text-transform:uppercase}
+.cshell.tier-normal .ctag{background:#e4e2dc;color:#3a3833}
+.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.78);backdrop-filter:blur(6px);display:none;align-items:center;justify-content:center;padding:18px;z-index:80}
+.modal{background:var(--card);border:1px solid var(--border);border-radius:18px;max-width:440px;width:100%;padding:20px;box-shadow:0 24px 60px rgba(0,0,0,.6)}
+</style>
+<div class="cards-hero">
+  <div style="flex:1;min-width:240px">
+    <span class="pill gold" id="packBadge">PACK COLLECTION</span>
+    <h1 style="margin:8px 0 6px;font-size:26px;letter-spacing:-0.03em">Acrylic Weather Cards</h1>
+    <p class="muted" style="margin:0 0 12px">Full-color collectible weather deck backed by your real 30-year climate anomaly records &amp; procedural acrylic paint pours.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn" onclick="openPack()">Open 5-Card Pack</button>
+      <button class="btn sec" onclick="pushEink()">Show on E-Ink</button>
+      <button class="btn sec" onclick="peekEink()">1m Quick Peek</button>
+    </div>
+    <div class="kpi-grid" style="margin-top:14px">
+      <div class="kpi"><b id="kTotal">-</b><span>Cards</span></div>
+      <div class="kpi"><b id="kPacks">-</b><span>Packs</span></div>
+      <div class="kpi"><b id="kRare" style="color:var(--accent)">-</b><span>Phenom/Rec</span></div>
+      <div class="kpi"><b id="kCont">-</b><span>Continents</span></div>
+    </div>
+  </div>
+  <div class="pack-foil" onclick="openPack()">
+    <div class="pack-in">
+      <div class="mono" style="font-size:10px;color:#f5c95c;font-weight:900;letter-spacing:.16em">BLOODINK SERIES 2</div>
+      <div style="font-size:20px;font-weight:900;margin:4px 0">WEATHER PACK</div>
+      <div style="font-size:11.5px;color:#d6cce4">5 Unique World Cities &middot; Tap to Open</div>
+    </div>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:16px">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+    <b>Rarity &amp; Continent Filters</b>
+    <span class="muted" id="filterStatus">Showing all cards</span>
+  </div>
+  <div class="chip-bar" id="rarityChips">
+    <button class="chip on" onclick="setTier('all',this)">All</button>
+    <button class="chip" onclick="setTier('normal',this)">Normal</button>
+    <button class="chip" onclick="setTier('unusual',this)">Unusual</button>
+    <button class="chip" onclick="setTier('phenomenon',this)">Phenomenon</button>
+    <button class="chip" onclick="setTier('record',this)">Record</button>
+  </div>
+  <div class="chip-bar" id="contChips" style="margin-bottom:0"></div>
+</div>
+
+<div class="cgrid" id="cardsGrid"><div class="card">Loading your real weather cards...</div></div>
+
+<details class="card" style="margin-top:20px">
+  <summary style="cursor:pointer;font-weight:800">E-Paper 800&times;480 Render Preview</summary>
+  <div style="margin-top:12px"><img id="epImg" class="frame" style="max-width:800px" src="/api/plugins/acrylic-weather-cards/preview.png"></div>
+</details>
+
+<div class="modal-bg" id="mBg" onclick="if(event.target===this)this.style.display='none'">
+  <div class="modal" id="mBody"></div>
+</div>
+
+<script>
+let ALL_CARDS=[],TIER='all',CONT='all';
+function hashStr(s){let h=2166136261>>>0;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)>>>0;}return h;}
+function paletteFor(card){
+  const t=card.rarity?.tier||'normal';
+  const temp=card.weather?.temp??10;
+  if(t==='record')return ['#ff3d77','#f5c95c','#00e5ff','#1c1326'];
+  if(t==='phenomenon')return ['#42e8e0','#9b5cff','#ef7be7','#141024'];
+  if(temp>=26)return ['#ff7b54','#ffd56b','#d63447','#2b1420'];
+  if(temp<=4)return ['#67d5f5','#3a7bd5','#d7e8ff','#10203a'];
+  return ['#54dea0','#ef7be7','#5b8def','#1a1428'];
+}
+function paintPour(cv,card){
+  const ctx=cv.getContext('2d'),w=cv.width,h=cv.height,pal=paletteFor(card),sd=hashStr(card.id||card.city?.name||'x');
+  const g=ctx.createLinearGradient(0,0,w,h);
+  g.addColorStop(0,pal[3]);g.addColorStop(.5,pal[1]);g.addColorStop(1,pal[0]);
+  ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+  for(let k=0;k<7;k++){
+    ctx.beginPath();
+    const ph=((sd+k*997)%628)/100,cy=h*(0.15+0.7*(k/6));
+    ctx.moveTo(-10,cy);
+    for(let x=0;x<=w+10;x+=12){
+      const y=cy+Math.sin(x*0.032+ph)*22+Math.cos(x*0.075-ph*1.4)*11;
+      ctx.lineTo(x,y);
+    }
+    ctx.lineTo(w+10,h+10);ctx.lineTo(-10,h+10);ctx.closePath();
+    ctx.globalAlpha=0.35+(k%3)*0.18;
+    ctx.fillStyle=pal[k%pal.length];
+    ctx.fill();
+  }
+  ctx.globalAlpha=1;
+}
+function starsFor(r){const n=Math.max(1,Math.min(4,(r?.stars||r?.rank||1)));return '★'.repeat(n)+'☆'.repeat(Math.max(0,4-n));}
+function setTier(t,el){TIER=t;document.querySelectorAll('#rarityChips .chip').forEach(b=>b.classList.remove('on'));el.classList.add('on');render();}
+function setCont(c,el){CONT=c;document.querySelectorAll('#contChips .chip').forEach(b=>b.classList.remove('on'));el.classList.add('on');render();}
+function closeModal(){document.getElementById('mBg').style.display='none';}
+function showCard(idx){
+  const c=ALL_CARDS[idx];if(!c)return;
+  const cl=c.weather&&c.weather.climatology?c.weather.climatology:{};
+  const tier=((c.rarity&&c.rarity.tier)||'normal').toUpperCase();
+  const temp=Math.round((c.weather&&c.weather.temp)||0);
+  const feels=Math.round((c.weather&&c.weather.feelsLike)||0);
+  const hum=(c.weather&&c.weather.humidity!=null)?c.weather.humidity:'-';
+  const wind=(c.weather&&c.weather.windSpeed!=null)?c.weather.windSpeed:'-';
+  const cond=(c.weather&&c.weather.conditionDa)||'';
+  const html='<div style="display:flex;justify-content:space-between;align-items:start;gap:10px"><div><span class="pill gold">'+tier+'</span><h2 style="margin:6px 0 2px">'+((c.city&&c.city.name)||'')+'</h2><div class="muted">'+((c.city&&c.city.country)||'')+' &middot; '+((c.city&&c.city.coordText)||'')+'</div></div><button class="btn sec sm" onclick="closeModal()">Close</button></div><div class="kpi-grid"><div class="kpi"><b>'+temp+'&deg;C</b><span>Temp</span></div><div class="kpi"><b>'+feels+'&deg;C</b><span>Feels</span></div><div class="kpi"><b>'+hum+'%</b><span>Humidity</span></div><div class="kpi"><b>'+wind+'</b><span>Wind km/h</span></div></div><div class="card" style="margin-top:12px;padding:12px"><div style="font-weight:800;margin-bottom:4px">'+cond+'</div><div class="muted">Normal mean ('+(cl.spanYears||'2001-2025')+'): <b>'+(cl.normalMean!=null?cl.normalMean:'-')+'&deg;C</b> &middot; Delta: <b>'+(cl.tempDelta!=null?cl.tempDelta:0)+'&deg;C</b> &middot; z-Score: <b>'+(cl.zScore!=null?cl.zScore:'-')+'</b></div><div class="muted" style="margin-top:4px">Pack #'+(c.packNumber||'-')+' &middot; Serial #'+(c.serial||'-')+' &middot; Opened '+(c.openedDate||'')+'</div></div>';
+  document.getElementById('mBody').innerHTML=html;
+  document.getElementById('mBg').style.display='flex';
+}
+function render(){
+  const list=ALL_CARDS.filter(c=>(TIER==='all'||((c.rarity&&c.rarity.tier)||'normal')===TIER)&&(CONT==='all'||((c.city&&c.city.continent)||'')===CONT));
+  document.getElementById('filterStatus').textContent='Showing '+list.length+' of '+ALL_CARDS.length+' cards';
+  const g=document.getElementById('cardsGrid');
+  g.innerHTML=list.map(c=>{
+    const idx=ALL_CARDS.indexOf(c),tier=((c.rarity&&c.rarity.tier)||'normal').toLowerCase();
+    const d=(c.weather&&c.weather.climatology)?c.weather.climatology.tempDelta:undefined;
+    const ds=d!==undefined?((d>=0?'+':'')+d+'°C vs norm'):'';
+    const city=(c.city&&c.city.name)||'?';
+    const country=(c.city&&c.city.country)||'';
+    const cont=(c.city&&c.city.continent)||'';
+    const temp=Math.round((c.weather&&c.weather.temp)||0);
+    const cond=(c.weather&&c.weather.conditionDa)||'';
+    return '<div class="cshell tier-'+tier+'" onclick="showCard('+idx+')"><div class="cbody"><div class="chead"><div style="min-width:0"><div class="ccity">'+city+'</div><div class="ccountry">'+country+' &middot; '+cont+'</div></div><div><div class="ctemp">'+temp+'&deg;</div><div class="cstars">'+starsFor(c.rarity)+'</div></div></div><canvas class="cart" width="240" height="142" data-i="'+idx+'"></canvas><div class="cfoot"><div class="crow"><span class="ctag">'+tier+'</span><span style="font-size:10.5px;opacity:.78">'+ds+'</span></div><div class="crow" style="opacity:.82"><span>'+cond+'</span><span class="mono">#'+(c.serial||idx+1)+'</span></div></div></div></div>';
+  }).join('')||'<div class="card">No cards match this filter.</div>';
+  g.querySelectorAll('canvas.cart').forEach(cv=>paintPour(cv,ALL_CARDS[Number(cv.dataset.i)]));
+}
+async function loadCards(){
+  const d=await (await fetch('/api/cards')).json();
+  ALL_CARDS=Array.isArray(d.cards)?d.cards:[];
+  const rare=ALL_CARDS.filter(c=>c.rarity&&['phenomenon','record'].includes(c.rarity.tier)).length;
+  const conts=[...new Set(ALL_CARDS.map(c=>c.city&&c.city.continent).filter(Boolean))];
+  document.getElementById('kTotal').textContent=ALL_CARDS.length;
+  document.getElementById('kPacks').textContent=d.packCount??0;
+  document.getElementById('kRare').textContent=rare;
+  document.getElementById('kCont').textContent=conts.length;
+  document.getElementById('packBadge').textContent=(d.packCount??0)+' PACKS OPENED';
+  document.getElementById('contChips').innerHTML='<button class="chip on" data-c="all" onclick="setCont(this.dataset.c,this)">All Regions</button>'+conts.map(c=>'<button class="chip" data-c="'+c+'" onclick="setCont(this.dataset.c,this)">'+c+'</button>').join('');
+  render();
+}
+async function openPack(){await fetch('/api/cards/open-pack',{method:'POST'});document.getElementById('epImg').src='/api/plugins/acrylic-weather-cards/preview.png?t='+Date.now();loadCards();}
+async function pushEink(){await fetch('/api/plugins/acrylic-weather-cards/activate',{method:'POST'});}
+async function peekEink(){await fetch('/api/plugins/acrylic-weather-cards/peek',{method:'POST'});}
+loadCards();
+</script>
+"""
+    studio_shell_html("/cards", "Acrylic Weather Cards", html, st)
 }
 
 pub fn render_studio_page(route: str, st: AppState) -> str {
+    if route == "/cards" {
+        return render_cards_page(st)
+    }
     if route == "/" {
         let all = all_plugin_manifests()
-        let b = std.bytes.Bytes.with_capacity(6144u64)
-        b.push_str("<div style=\"display:grid;grid-template-columns:1.5fr 1fr;gap:18px;align-items:start\">")
-        b.push_str("<div class=\"card\"><div style=\"display:flex;justify-content:space-between;align-items:center;margin-bottom:8px\"><h2 style=\"margin:0\">Live 1:1 E-Paper Preview (800&times;480)</h2><span class=\"pill\">${if st.schedule_enabled { "SCHED ON" } else { "SCHED OFF" }}</span></div><img id=\"prev\" class=\"frame\" src=\"/api/preview/current.png\" alt=\"E-Paper Preview\"><div style=\"display:flex;gap:8px;flex-wrap:wrap;margin-top:12px\"><button class=\"btn\" onclick=\"act('/api/playlist/step?dir=prev')\">Prev</button><button class=\"btn\" onclick=\"act('/api/playlist/step?dir=next')\">Next</button><button class=\"btn\" onclick=\"act('/api/plugins/${st.active_plugin_id}/render')\">Re-render</button><button class=\"btn sec\" onclick=\"act('/api/live/refresh')\">Refresh Live</button><button class=\"btn sec\" onclick=\"act('/api/device/clean')\">Clean Display</button><button class=\"btn sec\" onclick=\"toggleRaw()\">Raw / E-Ink</button></div><p class=\"muted\" id=\"msg\" style=\"margin-top:8px\">Open-Meteo: <b>${st.live.temp_c}&deg;C</b> (${st.live.wind_ms} m/s) &middot; Din Avis: <b>${st.live.news_items.len()} headlines</b> &middot; Phrases: <b>${st.live.morning_total}</b> &middot; OTA: <b>v${st.ota_version}</b></p><div style=\"margin-top:12px;border-top:1px solid rgba(128,128,128,0.2);padding-top:10px\"><b>Playlists (${st.playlists.len()}):</b> <div style=\"display:flex;gap:6px;flex-wrap:wrap;margin-top:6px\">")
+        let empty_r: [ScheduleRule] = []
+        let empty_p: [PowerProfile] = []
+        let pwr = estimate_battery_7day(st.global_power, 80u32, empty_r, empty_p)
+        let b = std.bytes.Bytes.with_capacity(8192u64)
+        b.push_str("<div class=\"studio-grid\" style=\"display:grid;grid-template-columns:1.55fr 1fr;gap:18px;align-items:start\">")
+        b.push_str("<div style=\"display:flex;flex-direction:column;gap:16px\">")
+        b.push_str("<div class=\"bezel\"><div style=\"display:flex;justify-content:space-between;align-items:center;margin-bottom:10px\"><div><b style=\"font-size:15px\">${st.active_plugin_id}</b> <span class=\"pill ok\">${if st.schedule_enabled { "SCHED ON" } else { "SCHED OFF" }}</span></div><span class=\"mono muted\">800&times;480 &middot; ${st.global_power.sleep_seconds}s sleep</span></div><div class=\"screen-wrap\"><img id=\"prev\" class=\"frame\" src=\"/api/preview/current.png\" alt=\"E-Paper Live Preview\"></div><div style=\"display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center\"><button class=\"btn sec\" onclick=\"act('/api/playlist/step?dir=prev')\">&larr; Prev</button><button class=\"btn\" onclick=\"act('/api/playlist/step?dir=next')\">Next &rarr;</button><button class=\"btn sec\" onclick=\"act('/api/plugins/${st.active_plugin_id}/render')\">Re-Render</button><button class=\"btn sec\" onclick=\"act('/api/live/refresh')\">Refresh Live</button><button class=\"btn warn\" onclick=\"act('/api/device/clean')\">Clean Display</button><button class=\"btn sec\" onclick=\"toggleRaw()\">Raw / E-Ink</button></div><div class=\"muted\" id=\"msg\" style=\"margin-top:8px\">Open-Meteo: <b>${st.live.temp_c}&deg;C</b> (${st.live.wind_ms} m/s) &middot; Din Avis: <b>${st.live.news_items.len()} live headlines</b> &middot; Phrases: <b>${st.live.morning_total}</b></div></div>")
+        b.push_str("<div class=\"card\"><div style=\"display:flex;justify-content:space-between;align-items:center\"><h3 style=\"margin:0\">Power &amp; 7-Day Battery Estimator</h3><span class=\"pill gold\">OTA v${st.ota_version} READY</span></div><div class=\"kpi-grid\"><div class=\"kpi\"><b style=\"color:var(--green)\">${pwr.full_charge_days.to_u32()}d</b><span>Full Charge</span></div><div class=\"kpi\"><b>${pwr.savings_pct.to_u32()}%</b><span>Savings vs 5m</span></div><div class=\"kpi\"><b>${pwr.wakes_per_day.to_u32()}</b><span>Wakes / Day</span></div><div class=\"kpi\"><b>${st.schedules.len()}</b><span>Active Bookings</span></div></div></div>")
+        b.push_str("<div class=\"card\"><div style=\"display:flex;justify-content:space-between;align-items:center;margin-bottom:8px\"><h3 style=\"margin:0\">Playlists (${st.playlists.len()})</h3><form onsubmit=\"return addPl(event)\" style=\"display:flex;gap:6px\"><input id=\"plName\" placeholder=\"New playlist...\" style=\"padding:6px 10px;width:140px\"><button class=\"btn sm\">+ Add</button></form></div><div style=\"display:flex;gap:6px;flex-wrap:wrap\">")
         for pi in 0u64..st.playlists.len() {
             let pl = st.playlists[pi]
             let cls = if pl.id == st.active_playlist_id { "btn" } else { "btn sec" }
-            b.push_str("<button class=\"${cls}\" onclick=\"act('/api/playlists/${pl.id}/select')\">${pl.name} (${pl.items.len()})</button>")
+            b.push_str("<button class=\"${cls}\" onclick=\"act('/api/playlists/${pl.id}/select')\">${pl.name} <span class=\"mono\" style=\"opacity:.75\">(${pl.items.len()})</span></button>")
         }
         b.push_str("</div></div></div>")
-        b.push_str("<div class=\"card\"><div style=\"display:flex;justify-content:space-between;align-items:center;margin-bottom:8px\"><h3 style=\"margin:0\">17 Pure-Blood Plugins</h3><button class=\"btn sec\" onclick=\"act('/api/rotation/reset')\">New Cycle</button></div><div style=\"display:grid;gap:6px;max-height:520px;overflow:auto\">")
+        b.push_str("<div class=\"card\"><div style=\"display:flex;justify-content:space-between;align-items:center;margin-bottom:10px\"><h3 style=\"margin:0\">17 Pure-Blood Plugins</h3><button class=\"btn sec sm\" onclick=\"act('/api/rotation/reset')\">New Cycle</button></div><div style=\"display:grid;gap:7px;max-height:680px;overflow:auto;padding-right:2px\">")
         for i in 0u64..all.len() {
             let p = all[i]
-            let mark = if p.id == st.active_plugin_id { " *" } else { "" }
-            b.push_str("<div style=\"display:flex;justify-content:space-between;align-items:center;border:1px solid rgba(128,128,128,0.2);padding:7px 10px;border-radius:8px;gap:6px\"><div><b style=\"font-size:13px\">${p.name}${mark}</b><div class=\"muted\">${p.nominal_mode} &middot; ${p.profile_hint}</div></div><div style=\"display:flex;gap:4px\"><button class=\"btn sec\" onclick=\"act('/api/plugins/${p.id}/peek')\">1m</button><button class=\"btn sec\" onclick=\"show('${p.id}')\">Show</button></div></div>")
+            let on = p.id == st.active_plugin_id
+            b.push_str("<div style=\"display:flex;justify-content:space-between;align-items:center;background:${if on { "rgba(239,123,231,0.12)" } else { "var(--card2)" }};border:1px solid ${if on { "var(--accent)" } else { "var(--border)" }};padding:9px 11px;border-radius:11px;gap:8px\"><div style=\"min-width:0\"><b style=\"font-size:13px\">${p.name}</b><div class=\"muted\" style=\"font-size:11.5px\">${p.nominal_mode} &middot; ${p.profile_hint}</div></div><div style=\"display:flex;gap:5px;flex-shrink:0\"><button class=\"btn sec sm\" onclick=\"act('/api/plugins/${p.id}/peek')\">1m</button><button class=\"btn${if on { "" } else { " sec" }} sm\" onclick=\"show('${p.id}')\">${if on { "Live" } else { "Show" }}</button></div></div>")
         }
-        b.push_str("</div></div></div><script>let raw=false;async function act(u){let r=await fetch(u,{method:'POST'});let j=await r.json();document.getElementById('msg').textContent=JSON.stringify(j);document.getElementById('prev').src='/api/preview/current.png?t='+Date.now();}async function show(id){await act('/api/plugins/'+id+'/activate');}function toggleRaw(){raw=!raw;document.getElementById('prev').src=(raw?'/api/plugins/${st.active_plugin_id}/raw.png':'/api/preview/current.png')+'?t='+Date.now();}</script>")
+        b.push_str("</div></div></div><script>let raw=false;async function act(u){const r=await fetch(u,{method:'POST'});const j=await r.json();document.getElementById('msg').textContent=JSON.stringify(j);document.getElementById('prev').src='/api/preview/current.png?t='+Date.now();}async function show(id){await act('/api/plugins/'+id+'/activate');location.reload();}async function addPl(e){e.preventDefault();const n=document.getElementById('plName').value.trim();if(!n)return false;await fetch('/api/playlists',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:n,activate:true})});location.reload();return false;}function toggleRaw(){raw=!raw;document.getElementById('prev').src=(raw?'/api/plugins/${st.active_plugin_id}/raw.png':'/api/preview/current.png')+'?t='+Date.now();}</script>")
         return studio_shell_html("/", "Studio", b.to_str() ?? "", st)
-    }
-    if route == "/profiles" {
-        let b = std.bytes.Bytes.with_capacity(2048u64)
-        b.push_str("<h2>Who's using BloodInk?</h2><div class=\"grid\">")
-        for i in 0u64..st.profiles.len() {
-            let pr = st.profiles[i]
-            let lock = if pr.pin_hash.len() > 0u64 { " [PIN]" } else { "" }
-            b.push_str("<div class=\"card\" style=\"text-align:center;border-top:4px solid ${pr.color}\"><div style=\"font-size:42px;font-weight:800;margin:8px 0\">${pr.avatar}</div><h3>${pr.name}${lock}</h3><button class=\"btn${if pr.id == st.active_profile_id { "" } else { " sec" }}\" onclick=\"sw('${pr.id}',${if pr.pin_hash.len() > 0u64 { "true" } else { "false" }})\">${if pr.id == st.active_profile_id { "Active" } else { "Switch" }}</button></div>")
-        }
-        b.push_str("</div><script>async function sw(id,hp){let pin=hp?prompt('Enter 4-digit PIN:'):'';if(hp&&pin===null)return;let r=await fetch('/api/profiles/switch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id,pin:pin||''})});let j=await r.json();if(!j.ok)alert(j.error||'Failed');else location.reload();}</script>")
-        return studio_shell_html("/profiles", "Profiles", b.to_str() ?? "", st)
-    }
-    if route == "/calendar" {
-        let b = std.bytes.Bytes.with_capacity(2048u64)
-        b.push_str("<div class=\"card\"><div style=\"display:flex;justify-content:space-between;align-items:center\"><h2>Schedules &amp; Bookings (${st.schedules.len()})</h2><button class=\"btn\" onclick=\"fetch('/api/schedules/settings',{method:'POST'}).then(()=>location.reload())\">${if st.schedule_enabled { "Disable Scheduler" } else { "Enable Scheduler" }}</button></div><table><tr><th>Label</th><th>Playlist</th><th>Window</th><th>Filters</th></tr>")
-        for i in 0u64..st.schedules.len() {
-            let s = st.schedules[i]
-            b.push_str("<tr><td><b>${s.label}</b></td><td><span class=\"pill\">${s.playlist_id}</span></td><td>${format_hhmm(s.start_min)}&ndash;${format_hhmm(s.end_min)}</td><td>${if s.use_weekdays { "Weekdays " } else { "" }}${if s.use_year_range { "YearRange" } else { "" }}</td></tr>")
-        }
-        b.push_str("</table><p class=\"muted\">Fallback playlist: <b>${st.fallback_playlist_id}</b></p></div>")
-        return studio_shell_html("/calendar", "Bookings", b.to_str() ?? "", st)
-    }
-    if route == "/timeline" {
-        return studio_shell_html("/timeline", "Timeline", "<div class=\"card\"><h2>Year Display Timeline</h2><p class=\"muted\">Backed by your migrated <code>data/year-timeline.json</code>.</p><pre id=\"tl\" style=\"max-height:420px;overflow:auto;font-size:12px\">Loading...</pre></div><script>fetch('/api/timeline').then(r=>r.json()).then(d=>{document.getElementById('tl').textContent=JSON.stringify(d,null,2).slice(0,8000);});</script>", st)
-    }
-    if route == "/backup" {
-        return studio_shell_html("/backup", "Backup & Restore", "<div class=\"card\"><h2>Backup &amp; Restore</h2><p class=\"muted\">BloodInk protects your migrated legacy <code>data/state.json</code> by saving runtime snapshots to <code>data/bloodink-state.json</code>.</p><a class=\"btn\" href=\"/api/backup/export\" download=\"bloodink-backup.json\">Download JSON Backup</a></div>", st)
-    }
-    if route == "/settings" {
-        return studio_shell_html("/settings", "Settings", "<div class=\"card\"><h2>Settings</h2><p class=\"muted\">Sleep interval: <b>${st.global_power.sleep_seconds}s</b> &middot; Live sync mode: <b>${st.live_sync_mode}</b> &middot; OTA staged: <b>v${st.ota_version}</b></p><div style=\"display:flex;gap:8px;flex-wrap:wrap\"><button class=\"btn\" onclick=\"sp(3600)\">1h Battery Saver</button><button class=\"btn sec\" onclick=\"sp(300)\">5m Balanced</button><button class=\"btn sec\" onclick=\"ls()\">Toggle Live Sync (20s)</button></div></div><script>async function sp(s){await fetch('/api/power',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sleepSeconds:s})});location.reload();}async function ls(){await fetch('/api/power',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({liveSyncMode:${if st.live_sync_mode { "false" } else { "true" }}})});location.reload();}</script>", st)
     }
     if route == "/gallery" {
         let all = all_plugin_manifests()
-        let b = std.bytes.Bytes.with_capacity(4096u64)
-        b.push_str("<h2>Plugin Gallery (All 17 Pure-Blood Plugins)</h2><div class=\"grid\">")
+        let b = std.bytes.Bytes.with_capacity(6144u64)
+        b.push_str("<div style=\"display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px\"><h2 style=\"margin:0\">Plugin Gallery (17 Pure-Blood Webapps)</h2><div style=\"display:flex;gap:6px\"><input id=\"gq\" placeholder=\"Search plugins...\" oninput=\"flt()\"><button class=\"btn sec sm\" onclick=\"mode='all';flt()\">All</button><button class=\"btn sec sm\" onclick=\"mode='1bit';flt()\">1-bit</button><button class=\"btn sec sm\" onclick=\"mode='2bit';flt()\">2-bit</button></div></div><div class=\"grid\" id=\"gg\">")
         for i in 0u64..all.len() {
             let p = all[i]
-            b.push_str("<div class=\"card\"><img class=\"frame\" loading=\"lazy\" src=\"/api/plugins/${p.id}/preview.png\" alt=\"${p.name}\"><div style=\"margin-top:8px;display:flex;justify-content:space-between;align-items:center\"><b>${p.name}</b><span class=\"pill\">${p.nominal_mode}</span></div><p class=\"muted\">${p.description}</p></div>")
+            b.push_str("<div class=\"card gitem\" data-m=\"${p.nominal_mode}\" data-n=\"${p.name} ${p.id}\"><div class=\"screen-wrap\"><img class=\"frame\" loading=\"lazy\" src=\"/api/plugins/${p.id}/preview.png\" onclick=\"window.open(this.src,'_blank')\" style=\"cursor:zoom-in\"></div><div style=\"margin-top:10px;display:flex;justify-content:space-between;align-items:center\"><b>${p.name}</b><span class=\"pill\">${p.nominal_mode}</span></div><p class=\"muted\" style=\"margin:4px 0 10px\">${p.description}</p><div style=\"display:flex;gap:6px\"><button class=\"btn sm\" onclick=\"fetch('/api/plugins/${p.id}/activate',{method:'POST'}).then(()=>location.href='/')\">Show on E-Ink</button><button class=\"btn sec sm\" onclick=\"fetch('/api/plugins/${p.id}/peek',{method:'POST'})\">1m Peek</button></div></div>")
         }
-        b.push_str("</div>")
+        b.push_str("</div><script>let mode='all';function flt(){const q=document.getElementById('gq').value.toLowerCase();document.querySelectorAll('.gitem').forEach(el=>{const ok=(mode==='all'||el.dataset.m===mode)&&el.dataset.n.toLowerCase().includes(q);el.style.display=ok?'':'none';});}</script>")
         return studio_shell_html("/gallery", "Gallery", b.to_str() ?? "", st)
     }
     if route == "/done" {
-        let b = std.bytes.Bytes.with_capacity(2048u64)
-        b.push_str("<div class=\"card\"><h2>Completed Tasks Companion</h2><form onsubmit=\"return addDone(event)\" style=\"display:flex;gap:8px;margin-bottom:14px\"><input id=\"dt\" placeholder=\"Task finished...\" style=\"flex:1;padding:10px;border-radius:8px;border:1px solid #666\"><button class=\"btn\">Log Done</button></form><ul id=\"dl\">")
+        let b = std.bytes.Bytes.with_capacity(4096u64)
+        b.push_str("<div style=\"max-width:600px;margin:0 auto;display:flex;flex-direction:column;gap:16px\"><div class=\"card\" style=\"display:flex;justify-content:space-between;align-items:center\"><div><h2 style=\"margin:0\">Opgaver N&aring;et</h2><div class=\"muted\">Persists directly to <code>data/done-log.json</code> &amp; updates e-ink</div></div><span class=\"pill ok\">${st.done_items.len()} n&aring;et</span></div><form class=\"card\" onsubmit=\"return addDone(event)\" style=\"display:flex;flex-direction:column;gap:10px\"><textarea id=\"dt\" rows=\"2\" placeholder=\"Hvad har du n&aring;et lige nu?\" required></textarea><input id=\"dr\" placeholder=\"Mangler der stadig noget? (valgfrit)\"><div style=\"display:flex;gap:6px;flex-wrap:wrap\" id=\"tbar\"><button type=\"button\" class=\"btn sm\" data-t=\"OPGAVE\" onclick=\"setTag(this)\">OPGAVE</button><button type=\"button\" class=\"btn sec sm\" data-t=\"ARBEJDE\" onclick=\"setTag(this)\">ARBEJDE</button><button type=\"button\" class=\"btn sec sm\" data-t=\"HJEM\" onclick=\"setTag(this)\">HJEM</button><button type=\"button\" class=\"btn sec sm\" data-t=\"SUNDHED\" onclick=\"setTag(this)\">SUNDHED</button><button type=\"button\" class=\"btn sec sm\" data-t=\"PROJEKT\" onclick=\"setTag(this)\">PROJEKT</button></div><button class=\"btn\" type=\"submit\">Tilf&oslash;j gennemf&oslash;rt opgave &check;</button></form><div class=\"card\" style=\"display:flex;flex-direction:column;gap:8px\"><h3 style=\"margin:0 0 4px\">Logget</h3>")
         for i in 0u64..st.done_items.len() {
             let it = st.done_items[i]
-            b.push_str("<li><b>[${it.category}]</b> ${it.title}</li>")
+            b.push_str("<div style=\"background:var(--card2);border:1px solid var(--border);border-radius:11px;padding:10px 12px\"><b>${it.title}</b><div class=\"muted\" style=\"margin-top:2px\"><span class=\"pill\">${it.category}</span> ${it.note}</div></div>")
         }
-        b.push_str("</ul></div><script>async function addDone(e){e.preventDefault();let t=document.getElementById('dt').value;if(!t)return;await fetch('/api/done',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:t,category:'TASK'})});location.reload();}</script>")
-        return studio_shell_html("/done", "Done Log", b.to_str() ?? "", st)
+        b.push_str("</div></div><script>let TAG='OPGAVE';function setTag(el){TAG=el.dataset.t;document.querySelectorAll('#tbar button').forEach(b=>b.className=b===el?'btn sm':'btn sec sm');}async function addDone(e){e.preventDefault();const t=document.getElementById('dt').value.trim();if(!t)return false;await fetch('/api/done',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:t,category:TAG,remaining:document.getElementById('dr').value.trim()})});location.reload();return false;}</script>")
+        return studio_shell_html("/done", "Opgaver Nået", b.to_str() ?? "", st)
     }
     if route == "/intake" {
-        let b = std.bytes.Bytes.with_capacity(2048u64)
-        b.push_str("<h2>Daily Counters Companion</h2><div class=\"grid\">")
+        let total: u32 = 0u32
+        for i in 0u64..st.intake_boxes.len() { total = total + st.intake_boxes[i].count }
+        let b = std.bytes.Bytes.with_capacity(4096u64)
+        b.push_str("<div style=\"max-width:620px;margin:0 auto;display:flex;flex-direction:column;gap:14px\"><div class=\"card\" style=\"display:flex;justify-content:space-between;align-items:center\"><div><h2 style=\"margin:0\">Dagsrytme i dag</h2><div class=\"muted\">Persists directly to <code>data/intake-log.json</code> &amp; updates e-ink</div></div><span class=\"pill ok\">${total} i alt</span></div><div style=\"display:grid;grid-template-columns:1fr 1fr;gap:12px\">")
         for i in 0u64..st.intake_boxes.len() {
             let bx = st.intake_boxes[i]
-            b.push_str("<div class=\"card\"><h3>${bx.label}</h3><div style=\"font-size:40px;font-weight:800\">${bx.count}</div><div style=\"display:flex;gap:8px;margin-top:8px\"><button class=\"btn\" onclick=\"bump('${bx.id}',1)\">+1</button><button class=\"btn sec\" onclick=\"bump('${bx.id}',-1)\">-1</button></div></div>")
+            b.push_str("<div class=\"card\" style=\"text-align:center;display:flex;flex-direction:column;gap:8px\"><div style=\"font-size:13px;font-weight:900;text-transform:uppercase;letter-spacing:.05em\">${bx.label}</div><div class=\"mono\" style=\"font-size:48px;font-weight:900;line-height:1;color:var(--accent)\">${bx.count}</div><div style=\"display:grid;grid-template-columns:1fr 2fr;gap:8px\"><button class=\"btn sec\" style=\"justify-content:center;font-size:18px\" onclick=\"bump('${bx.id}',-1)\">&minus;</button><button class=\"btn\" style=\"justify-content:center;font-size:18px\" onclick=\"bump('${bx.id}',1)\">+1</button></div></div>")
         }
-        b.push_str("</div><script>async function bump(id,d){await fetch('/api/intake/bump',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id,delta:d})});location.reload();}</script>")
-        return studio_shell_html("/intake", "Daily Intake", b.to_str() ?? "", st)
+        b.push_str("</div></div><script>async function bump(id,d){await fetch('/api/intake/bump',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id,delta:d})});location.reload();}</script>")
+        return studio_shell_html("/intake", "Dagsrytme", b.to_str() ?? "", st)
     }
-    if route == "/cards" {
-        return studio_shell_html("/cards", "Acrylic Weather Cards", "<div class=\"card\"><h2>Acrylic Weather Cards &mdash; Daily Pack</h2><p class=\"muted\">Packs opened: <b>${st.card_packs_opened}</b></p><img class=\"frame\" src=\"/api/plugins/acrylic-weather-cards/preview.png\"><div style=\"margin-top:12px\"><button class=\"btn\" onclick=\"fetch('/api/cards/open-pack',{method:'POST'}).then(()=>location.reload())\">Open 5-Card Pack</button></div></div>", st)
+    if route == "/profiles" {
+        let b = std.bytes.Bytes.with_capacity(2048u64)
+        b.push_str("<h2 style=\"text-align:center;font-size:28px;margin-bottom:22px\">Who's using BloodInk?</h2><div style=\"display:flex;justify-content:center;gap:20px;flex-wrap:wrap\">")
+        for i in 0u64..st.profiles.len() {
+            let pr = st.profiles[i]
+            let lock = if pr.pin_hash.len() > 0u64 { " &#128274;" } else { "" }
+            b.push_str("<div class=\"card\" style=\"width:210px;text-align:center;border-top:5px solid ${pr.color};cursor:pointer\" onclick=\"sw('${pr.id}',${if pr.pin_hash.len() > 0u64 { "true" } else { "false" }})\"><div style=\"font-size:52px;margin:10px 0\">${pr.avatar}</div><h3 style=\"margin:4px 0 12px\">${pr.name}${lock}</h3><span class=\"pill${if pr.id == st.active_profile_id { " ok" } else { "" }}\">${if pr.id == st.active_profile_id { "Active" } else { "Switch" }}</span></div>")
+        }
+        b.push_str("</div><script>async function sw(id,hp){const pin=hp?prompt('Enter 4-digit PIN:'):'';if(hp&&pin===null)return;const r=await fetch('/api/profiles/switch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id,pin:pin||''})});const j=await r.json();if(!j.ok)alert(j.error||'Invalid PIN');else location.reload();}</script>")
+        return studio_shell_html("/profiles", "Profiles", b.to_str() ?? "", st)
+    }
+    if route == "/calendar" {
+        let b = std.bytes.Bytes.with_capacity(3072u64)
+        b.push_str("<div class=\"card\"><div style=\"display:flex;justify-content:space-between;align-items:center;margin-bottom:12px\"><h2 style=\"margin:0\">Active Bookings (${st.schedules.len()})</h2><button class=\"btn\" onclick=\"fetch('/api/schedules/settings',{method:'POST'}).then(()=>location.reload())\">${if st.schedule_enabled { "Disable Scheduler" } else { "Enable Scheduler" }}</button></div><table><tr><th>Booking</th><th>Playlist</th><th>Time Window</th><th>Active Rules</th></tr>")
+        for i in 0u64..st.schedules.len() {
+            let s = st.schedules[i]
+            b.push_str("<tr><td><b>${s.label}</b></td><td><span class=\"pill\">${s.playlist_id}</span></td><td class=\"mono\">${format_hhmm(s.start_min)}&ndash;${format_hhmm(s.end_min)}</td><td>${if s.use_weekdays { "<span class=\"pill ok\">Weekdays</span> " } else { "" }}${if s.use_year_range { "<span class=\"pill gold\">Year Range</span>" } else { "" }}</td></tr>")
+        }
+        b.push_str("</table><p class=\"muted\" style=\"margin-top:12px\">Fallback playlist: <b>${st.fallback_playlist_id}</b> &middot; Auto-evaluated live on <code>/api/device/next</code></p></div>")
+        return studio_shell_html("/calendar", "Bookings", b.to_str() ?? "", st)
+    }
+    if route == "/themes" {
+        let html = """
+<div class="card"><h2>Theme Studio</h2><p class="muted">Instant CSS-variable presets persisted to your browser + server dark/light toggle. Your migrated <b>my theme</b> (obsidian plum + orchid) is active by default!</p>
+<div class="grid" style="margin-top:14px">
+  <div class="card" style="background:#100b13;border-color:#ef7be7"><b>My Theme (Plum Orchid)</b><p class="muted">Your migrated custom theme</p><button class="btn sm" onclick="ap({'--bg':'#100b13','--card':'#221829','--card2':'#2d2036','--ink':'#eeedf2','--border':'#40304b','--accent':'#ef7be7','--accent-ink':'#141016'})">Apply</button></div>
+  <div class="card" style="background:#0c111d;border-color:#38d9e8"><b>Midnight Cyan</b><p class="muted">Deep slate + crisp cyan</p><button class="btn sm" onclick="ap({'--bg':'#0c111d','--card':'#141c2f','--card2':'#1b263f','--ink':'#eef4ff','--border':'#2a3a5c','--accent':'#38d9e8','--accent-ink':'#081018'})">Apply</button></div>
+  <div class="card" style="background:#12100d;border-color:#f5b53d"><b>Obsidian Gold</b><p class="muted">Warm dark studio</p><button class="btn sm" onclick="ap({'--bg':'#12100d','--card':'#201b15','--card2':'#2b241c','--ink':'#f7f1e3','--border':'#4a3e2e','--accent':'#f5b53d','--accent-ink':'#141008'})">Apply</button></div>
+  <div class="card" style="background:#f3f1ec;color:#151318;border-color:#cbc6bd"><b>Paper Light</b><p style="color:#655f6e;font-size:13px">High-contrast daylight</p><button class="btn sm" onclick="srvT('light')">Apply Light</button></div>
+</div>
+<div style="display:flex;gap:8px;margin-top:16px"><button class="btn sec" onclick="srvT('dark')">Reset Server Dark</button><button class="btn sec" onclick="srvL('da')">Dansk (DA)</button><button class="btn sec" onclick="srvL('en')">English (EN)</button></div></div>
+<script>function ap(v){localStorage.setItem('bloodink_theme',JSON.stringify(v));location.reload();}async function srvT(t){localStorage.removeItem('bloodink_theme');await fetch('/api/settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({theme:t})});location.reload();}async function srvL(l){await fetch('/api/settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({language:l})});location.reload();}</script>
+"""
+        return studio_shell_html("/themes", "Theme Studio", html, st)
+    }
+    if route == "/sketch" {
+        let html = """
+<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px"><h2 style="margin:0">800&times;480 E-Paper Plugin Sketchpad</h2><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sec sm" onclick="col='#121212'">Black</button><button class="btn sec sm" onclick="col='#60605e'">Dark Gray</button><button class="btn sec sm" onclick="col='#aeada9'">Light Gray</button><button class="btn sec sm" onclick="col='#f4f3ee'">Eraser</button><button class="btn sm" style="background:#ef4444;border-color:#ef4444;color:#fff" onclick="col='#ef4444'">AI Note Red</button><button class="btn sec sm" onclick="c.fillStyle='#f4f3ee';c.fillRect(0,0,800,480)">Clear</button><button class="btn sm" onclick="dl()">Download PNG</button></div></div><canvas id="cv" width="800" height="480" style="border:2px solid var(--border);border-radius:10px;background:#f4f3ee;max-width:100%;cursor:crosshair"></canvas></div>
+<script>const cv=document.getElementById('cv'),c=cv.getContext('2d');c.fillStyle='#f4f3ee';c.fillRect(0,0,800,480);let d=false,col='#121212';cv.onpointerdown=e=>{d=true;c.beginPath();c.moveTo(e.offsetX,e.offsetY)};cv.onpointermove=e=>{if(!d)return;c.strokeStyle=col;c.lineWidth=col==='#f4f3ee'?18:3;c.lineCap='round';c.lineTo(e.offsetX,e.offsetY);c.stroke()};window.onpointerup=()=>d=false;function dl(){const a=document.createElement('a');a.download='bloodink-sketch.png';a.href=cv.toDataURL();a.click();}</script>
+"""
+        return studio_shell_html("/sketch", "Sketchpad", html, st)
     }
     if route == "/health" {
-        let b = std.bytes.Bytes.with_capacity(2048u64)
-        b.push_str("<div class=\"card\"><h2>Device Health &amp; Telemetry Log</h2><p class=\"muted\">Total renders: <b>${st.total_renders}</b> &middot; Unchanged skips: <b>${st.unchanged_skips}</b></p><table><tr><th>Type</th><th>Message</th></tr>")
+        let b = std.bytes.Bytes.with_capacity(4096u64)
+        b.push_str("<div class=\"card\"><div style=\"display:flex;justify-content:space-between;align-items:center;margin-bottom:12px\"><h2 style=\"margin:0\">Device Health &amp; Event Log</h2><a class=\"btn sec sm\" href=\"/api/health/csv\">Export CSV</a></div><div class=\"kpi-grid\" style=\"margin-bottom:14px\"><div class=\"kpi\"><b>${st.total_renders}</b><span>Renders</span></div><div class=\"kpi\"><b>${st.unchanged_skips}</b><span>Skips</span></div><div class=\"kpi\"><b style=\"color:var(--green)\">v${st.ota_version}</b><span>OTA Ready</span></div><div class=\"kpi\"><b>11 MB</b><span>Server RAM</span></div></div><table><tr><th>Kind</th><th>Message</th></tr>")
         for i in 0u64..st.health_log.len() {
             let ev = st.health_log[i]
             b.push_str("<tr><td><span class=\"pill\">${ev.kind}</span></td><td>${ev.message}</td></tr>")
@@ -118,13 +325,16 @@ pub fn render_studio_page(route: str, st: AppState) -> str {
         let empty_r: [ScheduleRule] = []
         let empty_p: [PowerProfile] = []
         let pwr = estimate_battery_7day(st.global_power, 80u32, empty_r, empty_p)
-        return studio_shell_html("/recharge", "Recharge Planner", "<div class=\"card\"><h2>7-Day Physics Battery Estimator</h2><p>Estimated full charge runtime: <b>${pwr.full_charge_days.to_u32()} days</b></p><p>Wakes/day: <b>${pwr.wakes_per_day.to_u32()}</b> &middot; Savings vs 5m 24/7: <b>${pwr.savings_pct.to_u32()}%</b></p><a class=\"btn\" href=\"/api/recharge/reminder.ics\">Download .ics Reminder</a></div>", st)
+        return studio_shell_html("/recharge", "Recharge Planner", "<div class=\"card\"><h2>7-Day Physics Battery Estimator</h2><div class=\"kpi-grid\" style=\"margin:14px 0\"><div class=\"kpi\"><b style=\"color:var(--green)\">${pwr.full_charge_days.to_u32()}d</b><span>Full Charge</span></div><div class=\"kpi\"><b>${pwr.remaining_days.to_u32()}d</b><span>Remaining (80%)</span></div><div class=\"kpi\"><b>${pwr.wakes_per_day.to_u32()}</b><span>Wakes / Day</span></div><div class=\"kpi\"><b style=\"color:var(--accent)\">${pwr.savings_pct.to_u32()}%</b><span>Savings</span></div></div><a class=\"btn\" href=\"/api/recharge/reminder.ics\">Download .ics Reminder</a></div>", st)
     }
-    if route == "/themes" {
-        return studio_shell_html("/themes", "Theme Studio", "<div class=\"card\"><h2>Theme Studio</h2><p class=\"muted\">Current theme: <b>${st.theme}</b> &middot; Language: <b>${st.language}</b></p><div style=\"display:flex;gap:8px\"><button class=\"btn\" onclick=\"setT('dark')\">Dark Mode</button><button class=\"btn sec\" onclick=\"setT('light')\">Light Mode</button><button class=\"btn sec\" onclick=\"setL('en')\">EN</button><button class=\"btn sec\" onclick=\"setL('da')\">DA</button></div></div><script>async function setT(t){await fetch('/api/settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({theme:t})});location.reload();}async function setL(l){await fetch('/api/settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({language:l})});location.reload();}</script>", st)
+    if route == "/timeline" {
+        return studio_shell_html("/timeline", "Timeline", "<div class=\"card\"><h2>Year Display Timeline</h2><p class=\"muted\">Real migrated history from <code>data/year-timeline.json</code></p><div id=\"tl\" style=\"margin-top:12px\">Loading...</div></div><script>fetch('/api/timeline').then(r=>r.json()).then(d=>{const es=Array.isArray(d.entries)?d.entries:(Array.isArray(d)?d:[]);const cnt={};es.forEach(e=>{if(e&&e.pluginId)cnt[e.pluginId]=(cnt[e.pluginId]||0)+1;});const top=Object.entries(cnt).sort((a,b)=>b[1]-a[1]).slice(0,12);const mx=top[0]?top[0][1]:1;document.getElementById('tl').innerHTML='<p class=\"muted\">Total logged displays: <b>'+es.length+'</b></p>'+top.map(([id,n])=>'<div style=\"margin:8px 0\"><div style=\"display:flex;justify-content:space-between;font-size:13px\"><b>'+id+'</b><span class=\"mono\">'+n+'x</span></div><div style=\"height:10px;background:var(--card2);border-radius:99px;overflow:hidden;margin-top:4px\"><div style=\"width:'+Math.round(n*100/mx)+'%;height:100%;background:linear-gradient(90deg,var(--accent),#54dea0)\"></div></div></div>').join('');});</script>", st)
     }
-    if route == "/sketch" {
-        return studio_shell_html("/sketch", "Sketchpad", "<div class=\"card\"><h2>800&times;480 E-Paper Plugin Sketchpad</h2><canvas id=\"cv\" width=\"800\" height=\"480\" style=\"border:2px solid #888;background:#f4f3ee;max-width:100%;cursor:crosshair\"></canvas><div style=\"margin-top:10px;display:flex;gap:8px\"><button class=\"btn\" onclick=\"c.clearRect(0,0,800,480)\">Clear</button><button class=\"btn sec\" onclick=\"col='#121212'\">Black</button><button class=\"btn sec\" onclick=\"col='#60605e'\">Dark Gray</button><button class=\"btn sec\" onclick=\"col='#aeada9'\">Light Gray</button></div></div><script>const cv=document.getElementById('cv'),c=cv.getContext('2d');let d=false,col='#121212';cv.onpointerdown=e=>{d=true;c.beginPath();c.moveTo(e.offsetX,e.offsetY)};cv.onpointermove=e=>{if(!d)return;c.strokeStyle=col;c.lineWidth=3;c.lineTo(e.offsetX,e.offsetY);c.stroke()};window.onpointerup=()=>d=false;</script>", st)
+    if route == "/backup" {
+        return studio_shell_html("/backup", "Backup & Restore", "<div class=\"card\"><h2>Backup &amp; Restore</h2><p class=\"muted\">BloodInk keeps your migrated legacy <code>data/state.json</code> safe and saves runtime state to <code>data/bloodink-state.json</code>.</p><a class=\"btn\" href=\"/api/backup/export\" download=\"bloodink-backup.json\">Download JSON Backup</a></div>", st)
     }
-    studio_shell_html(route, route, "<div class=\"card\"><h2>BloodInk ${route}</h2><p class=\"muted\">100% pure Blood native route backed by REST API. Firmware v${BLOODINK_FW_VERSION} | Server v${BLOODINK_VERSION}.</p><p><a class=\"btn\" href=\"/api/status\">Inspect JSON API</a></p></div>", st)
+    if route == "/settings" {
+        return studio_shell_html("/settings", "Settings", "<div class=\"card\"><h2>Settings</h2><div class=\"kpi-grid\" style=\"margin:14px 0\"><div class=\"kpi\"><b>${st.global_power.sleep_seconds}s</b><span>Sleep Interval</span></div><div class=\"kpi\"><b>${st.live_sync_mode}</b><span>Live Sync</span></div><div class=\"kpi\"><b style=\"color:var(--green)\">v${st.ota_version}</b><span>OTA Staged</span></div></div><div style=\"display:flex;gap:8px;flex-wrap:wrap\"><button class=\"btn\" onclick=\"sp(3600)\">1h Battery Saver</button><button class=\"btn sec\" onclick=\"sp(300)\">5m Balanced</button><button class=\"btn sec\" onclick=\"ls()\">Toggle Live Sync (20s)</button></div></div><script>async function sp(s){await fetch('/api/power',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sleepSeconds:s})});location.reload();}async function ls(){await fetch('/api/power',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({liveSyncMode:${if st.live_sync_mode { "false" } else { "true" }}})});location.reload();}</script>", st)
+    }
+    studio_shell_html(route, route, "<div class=\"card\"><h2>BloodInk ${route}</h2><p class=\"muted\">Pure Blood v${BLOODINK_VERSION}.</p><a class=\"btn\" href=\"/\">Back to Studio</a></div>", st)
 }

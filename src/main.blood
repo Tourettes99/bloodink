@@ -69,7 +69,8 @@ pub fn main() -> u8 {
             }
             if cmd == "render" {
                 let pid = if args.len() > 1u64 { args[1u64] } else { "voxel-forest-weather" }
-                let st = make_app_state("data", "http://127.0.0.1:8788")
+                let st = make_app_state("data", "http://192.168.8.40:8787")
+                hydrate_all_live_and_legacy(mut st, false)
                 if render_and_cache_plugin(mut st, pid, INKD_REFRESH_AUTO) {
                     if find_cached_frame_idx(st, pid) is .Some(ci) {
                         let cf = st.frame_cache[ci]
@@ -81,7 +82,8 @@ pub fn main() -> u8 {
                 return 1u8
             }
             if cmd == "render-all" {
-                let st = make_app_state("data", "http://127.0.0.1:8788")
+                let st = make_app_state("data", "http://192.168.8.40:8787")
+                hydrate_all_live_and_legacy(mut st, false)
                 let all = all_plugin_manifests()
                 let total_us: u64 = 0u64
                 for i in 0u64..all.len() {

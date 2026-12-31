@@ -114,6 +114,7 @@ pub struct AppState {
     total_renders: u64
     ota_version: str
     ota_bin_path: str
+    live: LiveSnapshot
 }
 
 pub fn make_app_state(data_dir: str, server_url: str) -> AppState {
@@ -208,6 +209,7 @@ pub fn make_app_state(data_dir: str, server_url: str) -> AppState {
         total_renders: 0u64,
         ota_version: "",
         ota_bin_path: "",
+        live: make_default_live_snapshot(),
     }
 }
 
@@ -240,14 +242,28 @@ pub fn find_playlist_idx(st: AppState, playlist_id: str) -> Option<u64> {
 pub fn render_and_cache_plugin(mut st: AppState, plugin_id: str, refresh_hint: u8) -> bool needs { std.sys.Clock, std.sys.Fs } {
     let ctx = default_render_ctx(plugin_id)
     ctx.server_url = st.server_url.clone()
+    ctx.year = st.live.year
+    ctx.day_of_year = st.live.day_of_year
+    ctx.hour = st.live.hour
+    ctx.minute = st.live.minute
+    ctx.city = st.live.city.clone()
+    ctx.temp_c = st.live.temp_c
+    ctx.wind_ms = st.live.wind_ms
+    ctx.is_day = st.live.is_day
+    ctx.weather_live = st.live.weather_live
+    ctx.news = st.live.news_items.clone()
+    ctx.news_live = st.live.news_live
+    ctx.morning_phrase = st.live.morning_phrase.clone()
+    ctx.morning_total = st.live.morning_total
+    ctx.cards = st.live.weather_cards.clone()
     ctx.done_count = st.done_items.len().to_u32()
+    ctx.done_lines = st.live.done_headlines.clone()
     ctx.card_pack_count = st.card_packs_opened
+    ctx.intake_labels.clear()
+    ctx.intake_counts.clear()
     for i in 0u64..st.intake_boxes.len() {
-        let b = st.intake_boxes[i]
-        if b.id == "meals" { ctx.intake_meals = b.count }
-        else if b.id == "water" { ctx.intake_water = b.count }
-        else if b.id == "coffee" { ctx.intake_coffee = b.count }
-        else if b.id == "soda" { ctx.intake_soda = b.count }
+        ctx.intake_labels.push(st.intake_boxes[i].label.clone())
+        ctx.intake_counts.push(st.intake_boxes[i].count)
     }
     if st.devices.len() > 0u64 {
         ctx.battery_pct = st.devices[0u64].battery_pct
@@ -313,7 +329,7 @@ pub fn build_status_json(st: AppState) -> str {
     let pwr = estimate_battery_7day(st.global_power, batt, p_rules, empty_pp)
     let all = all_plugin_manifests()
     let b = std.bytes.Bytes.with_capacity(2048u64)
-    b.push_str("{\"ok\":true,\"version\":\"${BLOODINK_VERSION}\",\"firmwareVersion\":\"${BLOODINK_FW_VERSION}\",\"engine\":\"pure-blood\",\"activeProfileId\":\"${st.active_profile_id}\",\"activePluginId\":\"${st.active_plugin_id}\",\"activePlaylistId\":\"${st.active_playlist_id}\",\"playbackMode\":\"${st.playback_mode}\",\"rotationMode\":\"${st.rotation_mode}\",\"pluginsCount\":${all.len()},\"playlistsCount\":${st.playlists.len()},\"totalRenders\":${st.total_renders},\"unchangedSkips\":${st.unchanged_skips},\"theme\":\"${st.theme}\",\"language\":\"${st.language}\",\"power\":{\"sleepSeconds\":${st.global_power.sleep_seconds},\"wakesPerDay\":${pwr.wakes_per_day},\"mahPerDay\":${pwr.mah_per_day},\"fullChargeDays\":${pwr.full_charge_days},\"remainingDays\":${pwr.remaining_days},\"savingsPct\":${pwr.savings_pct}},\"devices\":[")
+    b.push_str("{\"ok\":true,\"version\":\"${BLOODINK_VERSION}\",\"firmwareVersion\":\"${BLOODINK_FW_VERSION}\",\"engine\":\"pure-blood\",\"activeProfileId\":\"${st.active_profile_id}\",\"activePluginId\":\"${st.active_plugin_id}\",\"activePlaylistId\":\"${st.active_playlist_id}\",\"playbackMode\":\"${st.playback_mode}\",\"rotationMode\":\"${st.rotation_mode}\",\"pluginsCount\":${all.len()},\"playlistsCount\":${st.playlists.len()},\"totalRenders\":${st.total_renders},\"unchangedSkips\":${st.unchanged_skips},\"theme\":\"${st.theme}\",\"language\":\"${st.language}\",\"live\":{\"weatherLive\":${if st.live.weather_live { "true" } else { "false" }},\"newsLive\":${if st.live.news_live { "true" } else { "false" }},\"tempC\":${st.live.temp_c},\"windMs\":${st.live.wind_ms},\"phrasesCount\":${st.live.morning_total},\"doneCount\":${st.done_items.len()},\"intakeBoxes\":${st.intake_boxes.len()},\"newsCount\":${st.live.news_items.len()},\"cardsCount\":${st.live.weather_cards.len()}},\"power\":{\"sleepSeconds\":${st.global_power.sleep_seconds},\"wakesPerDay\":${pwr.wakes_per_day},\"mahPerDay\":${pwr.mah_per_day},\"fullChargeDays\":${pwr.full_charge_days},\"remainingDays\":${pwr.remaining_days},\"savingsPct\":${pwr.savings_pct}},\"devices\":[")
     for i in 0u64..st.devices.len() {
         if i > 0u64 { b.push_byte(44u8) }
         let d = st.devices[i]

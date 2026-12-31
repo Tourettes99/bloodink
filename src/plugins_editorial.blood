@@ -22,20 +22,31 @@ pub fn render_favrskov_news(ctx: PluginRenderCtx, mut c: Canvas) {
     draw_text_bold(mut c, 24i64, 18i64, "DIN AVIS  //  FAVRSKOV EDITION", 3i64, 244u8)
     draw_text(mut c, 646i64, 24i64, "DAY ${ctx.day_of_year}", 2i64, 200u8)
 
-    // Three diagonal-accented editorial strips
-    let headlines = [
-        "LOCAL SOLAR GRID HITS NEW WINTER EFFICIENCY RECORD",
-        "COMMUNITY LIBRARY OPENS E-PAPER READING CORNER",
-        "WEEKEND TRAIL UPDATE: FROST & CLEAR SKIES IN HAMMEL",
+    // Three diagonal-accented editorial strips (real Din Avis Favrskov headlines!)
+    let fallback_hl = [
+        "DIN AVIS FAVRSKOV - CHECKING LIVE FEED",
+        "CONNECT INTERNET TO REFRESH HEADLINES",
+        "SOURCE: DINAVIS.DK/FAVRSKOV/",
     ]
+    let news_tag = if ctx.news_live { "LIVE" } else { "CACHE" }
     for i in 0u64..3u64 {
         let sy = 76i64 + i.to_i64() * 124i64
         draw_card(mut c, 28i64, sy, 744i64, 108i64, 255u8, 18u8, 4i64)
         fill_triangle(mut c, 28i64, sy, 140i64, sy, 86i64, sy + 108i64, 18u8)
         fill_triangle(mut c, 28i64, sy, 28i64, sy + 108i64, 86i64, sy + 108i64, 18u8)
         draw_text_bold(mut c, 44i64, sy + 36i64, "0${i + 1u64}", 4i64, 255u8)
-        draw_text_bold(mut c, 154i64, sy + 24i64, headlines[i], 2i64, 18u8)
-        draw_text(mut c, 154i64, sy + 64i64, "FAVRSKOV LOCAL DESK  |  PURE BLOOD EDITORIAL STRIP", 1i64, 80u8)
+        let title_raw = if i < ctx.news.len() { ctx.news[i].title } else { fallback_hl[i] }
+        let sec_raw = if i < ctx.news.len() { ctx.news[i].section } else { "FAVRSKOV" }
+        let pub_raw = if i < ctx.news.len() { ctx.news[i].published } else { news_tag }
+        // Wrap cleanly onto 2 lines (max 48 chars/line at scale=2)
+        let l1 = if title_raw.len() > 48u64 { title_raw[0u64..48u64].clone() } else { title_raw.clone() }
+        let l2 = if title_raw.len() > 48u64 {
+            let end = std.num.min(title_raw.len(), 96u64)
+            title_raw[48u64..end].trim()
+        } else { "" }
+        draw_text_bold(mut c, 154i64, sy + 20i64, l1, 2i64, 18u8)
+        if l2.len() > 0u64 { draw_text_bold(mut c, 154i64, sy + 42i64, l2, 2i64, 18u8) }
+        draw_text(mut c, 154i64, sy + 76i64, "${sec_raw}  |  ${pub_raw}  |  DINAVIS.DK/FAVRSKOV", 1i64, 80u8)
     }
 }
 
@@ -43,22 +54,18 @@ pub fn render_morning_phrases(ctx: PluginRenderCtx, mut c: Canvas) {
     canvas_clear(mut c, 255u8)
     stroke_rect(mut c, 20i64, 20i64, 760i64, 440i64, 3i64, 0u8)
     stroke_rect(mut c, 28i64, 28i64, 744i64, 424i64, 1i64, 0u8)
-    draw_text_bold(mut c, 54i64, 58i64, "GOOD MORNING 3000  //  ENTRY #${ctx.day_of_year}", 2i64, 0u8)
+    draw_text_bold(mut c, 54i64, 58i64, "GOOD MORNING ${ctx.morning_total}  //  #${ctx.day_of_year}", 2i64, 0u8)
     draw_line(mut c, 54i64, 88i64, 746i64, 88i64, 2i64, 0u8)
 
-    let phrases = [
-        "START SMALL. SHIP CLEAN. KEEP IT SIMPLE.",
-        "SHARP MIND. LOW LATENCY. CALM MORNING.",
-        "MAKE TODAY LIGHTER THAN YESTERDAY.",
-        "BUILD THINGS THAT RESPECT YOUR BATTERY.",
-        "FOCUS ON THE ONE THING THAT MATTERS.",
-    ]
-    let p_idx = (ctx.day_of_year.to_u64() + ctx.seed) % 5u64
-    draw_text_bold(mut c, 54i64, 178i64, phrases[p_idx], 3i64, 0u8)
-    draw_text(mut c, 54i64, 260i64, "COPENHAGEN ROTATION  |  BLOODINK EDITION", 2i64, 0u8)
+    let p = ctx.morning_phrase
+    let pl1 = if p.len() > 36u64 { p[0u64..36u64].clone() } else { p.clone() }
+    let pl2 = if p.len() > 36u64 { p[36u64..std.num.min(p.len(), 72u64)].trim() } else { "" }
+    draw_text_bold(mut c, 54i64, 168i64, pl1, 3i64, 0u8)
+    if pl2.len() > 0u64 { draw_text_bold(mut c, 54i64, 206i64, pl2, 3i64, 0u8) }
+    draw_text(mut c, 54i64, 270i64, "COPENHAGEN ROTATION  |  ${ctx.morning_total} PHRASES LOADED", 2i64, 0u8)
 
     draw_line(mut c, 54i64, 380i64, 746i64, 380i64, 2i64, 0u8)
-    draw_text_bold(mut c, 54i64, 404i64, "TIME ${ctx.hour}:${ctx.minute}   BATTERY ${ctx.battery_pct}%", 2i64, 0u8)
+    draw_text_bold(mut c, 54i64, 404i64, "TIME ${format_hhmm(ctx.hour * 60u32 + ctx.minute)}   BATTERY ${ctx.battery_pct}%", 2i64, 0u8)
 }
 
 pub fn render_daily_done_log(ctx: PluginRenderCtx, mut c: Canvas) {
@@ -66,17 +73,18 @@ pub fn render_daily_done_log(ctx: PluginRenderCtx, mut c: Canvas) {
     fill_rect(mut c, 0i64, 0i64, 800i64, 62i64, 0u8)
     draw_text_bold(mut c, 28i64, 20i64, "COMPLETED TASKS  //  TODAY: ${ctx.done_count}", 3i64, 255u8)
 
-    let items = [
-        "[X] PORT ADAPTIVE E-PAPER ENGINE TO BLOOD",
-        "[X] REBUILD ALL 17 PLUGINS WITH ZERO CHROME",
-        "[X] BUILD EXCLUSIVE BUGFIX-ONLY SYNC MCP",
-        "[X] VERIFY TRMNL OG FIRMWARE ANTI-BURN-IN",
-        "[ ] PRESS BUTTON TO SYNC NEXT FRAME",
-    ]
-    for i in 0u64..5u64 {
-        let yy = 92i64 + i.to_i64() * 58i64
-        draw_card(mut c, 28i64, yy, 540i64, 46i64, 255u8, 0u8, 3i64)
-        draw_text_bold(mut c, 44i64, yy + 16i64, items[i], 2i64, 0u8)
+    let max_show = std.num.min(ctx.done_lines.len(), 5u64)
+    if max_show == 0u64 {
+        draw_card(mut c, 28i64, 92i64, 540i64, 62i64, 255u8, 0u8, 3i64)
+        draw_text_bold(mut c, 44i64, 114i64, "SCAN QR TO LOG YOUR FIRST TASK", 2i64, 0u8)
+    } else {
+        for i in 0u64..max_show {
+            let yy = 92i64 + i.to_i64() * 58i64
+            draw_card(mut c, 28i64, yy, 540i64, 46i64, 255u8, 0u8, 3i64)
+            let line = ctx.done_lines[i]
+            let clipped = if line.len() > 42u64 { line[0u64..42u64].clone() } else { line }
+            draw_text_bold(mut c, 44i64, yy + 16i64, clipped, 2i64, 0u8)
+        }
     }
 
     draw_qr_stamp(mut c, 608i64, 96i64, 6i64, "${ctx.server_url}/done")
@@ -91,20 +99,27 @@ pub fn render_daily_intake_log(ctx: PluginRenderCtx, mut c: Canvas) {
     fill_rect(mut c, 0i64, 0i64, 800i64, 62i64, 0u8)
     draw_text_bold(mut c, 28i64, 20i64, "DAILY INTAKE LOG  //  QUICK COUNTERS", 3i64, 255u8)
 
-    let labels = ["MEALS", "WATER", "COFFEE", "SODA"]
-    let vals = [ctx.intake_meals, ctx.intake_water, ctx.intake_coffee, ctx.intake_soda]
-    for i in 0u64..4u64 {
-        let col = (i % 2u64).to_i64()
-        let row = (i / 2u64).to_i64()
-        let x = 28i64 + col * 276i64
-        let y = 90i64 + row * 168i64
-        draw_card(mut c, x, y, 256i64, 148i64, 255u8, 0u8, 4i64)
-        draw_text_bold(mut c, x + 20i64, y + 18i64, labels[i], 2i64, 0u8)
-        draw_text_bold(mut c, x + 20i64, y + 54i64, "${vals[i]}", 6i64, 0u8)
-        fill_rect(mut c, x + 20i64, y + 116i64, 216i64, 14i64, 255u8)
-        stroke_rect(mut c, x + 20i64, y + 116i64, 216i64, 14i64, 2i64, 0u8)
-        let fill_w = std.num.min(vals[i].to_i64() * 27i64, 212i64)
-        if fill_w > 0i64 { fill_rect(mut c, x + 22i64, y + 118i64, fill_w, 10i64, 0u8) }
+    let n_boxes = std.num.min(ctx.intake_labels.len(), 6u64)
+    if n_boxes == 0u64 {
+        draw_card(mut c, 28i64, 90i64, 532i64, 148i64, 255u8, 0u8, 4i64)
+        draw_text_bold(mut c, 52i64, 148i64, "NO COUNTERS YET - SCAN QR", 2i64, 0u8)
+    } else {
+        for i in 0u64..n_boxes {
+            let col = (i % 2u64).to_i64()
+            let row = (i / 2u64).to_i64()
+            let x = 28i64 + col * 276i64
+            let y = 84i64 + row * 124i64
+            draw_card(mut c, x, y, 256i64, 110i64, 255u8, 0u8, 4i64)
+            let lbl = ctx.intake_labels[i]
+            let short_l = if lbl.len() > 18u64 { lbl[0u64..18u64].clone() } else { lbl }
+            let val = if i < ctx.intake_counts.len() { ctx.intake_counts[i] } else { 0u32 }
+            draw_text_bold(mut c, x + 16i64, y + 14i64, short_l, 2i64, 0u8)
+            draw_text_bold(mut c, x + 16i64, y + 42i64, "${val}", 5i64, 0u8)
+            fill_rect(mut c, x + 16i64, y + 88i64, 224i64, 10i64, 255u8)
+            stroke_rect(mut c, x + 16i64, y + 88i64, 224i64, 10i64, 2i64, 0u8)
+            let fill_w = std.num.min(val.to_i64() * 28i64, 220i64)
+            if fill_w > 0i64 { fill_rect(mut c, x + 18i64, y + 90i64, fill_w, 6i64, 0u8) }
+        }
     }
 
     draw_qr_stamp(mut c, 608i64, 106i64, 6i64, "${ctx.server_url}/intake")
@@ -134,7 +149,7 @@ pub fn render_mondrian_year_left(ctx: PluginRenderCtx, mut c: Canvas) {
     draw_text_bold(mut c, 28i64, 72i64, "LEFT", 3i64, 18u8)
     draw_text_bold(mut c, 28i64, 124i64, "${days_left}", 8i64, 18u8)
     draw_text_bold(mut c, 28i64, 356i64, "YEAR", 3i64, 244u8)
-    draw_text_bold(mut c, 28i64, 396i64, "2026", 4i64, 244u8)
+    draw_text_bold(mut c, 28i64, 396i64, "${ctx.year}", 4i64, 244u8)
 
     // 365-day progress matrix (25 cols x 15 rows)
     draw_text_bold(mut c, 252i64, 206i64, "365-DAY MATRIX", 2i64, 18u8)

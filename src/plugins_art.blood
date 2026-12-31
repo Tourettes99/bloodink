@@ -11,8 +11,8 @@ namespace bloodink
 // ============================================================================
 
 pub fn render_voxel_forest_weather(ctx: PluginRenderCtx, mut c: Canvas) {
-    // Daylight sky gradient (darker at dusk/night)
-    let is_night = ctx.hour < 6u32 || ctx.hour >= 20u32
+    // Daylight sky gradient (uses live Open-Meteo is_day flag)
+    let is_night = !ctx.is_day
     let sky_top: u8 = if is_night { 42u8 } else { 206u8 }
     let sky_bot: u8 = if is_night { 128u8 } else { 246u8 }
     for y in 0u64..DISPLAY_HEIGHT {
@@ -61,8 +61,9 @@ pub fn render_voxel_forest_weather(ctx: PluginRenderCtx, mut c: Canvas) {
     let city_lbl = if ctx.city.len() > 0u64 { ctx.city } else { "HAMMEL" }
     draw_text_bold(mut c, 40i64, 38i64, city_lbl, 2i64, 18u8)
     draw_text_bold(mut c, 40i64, 68i64, "${ctx.temp_c}C", 5i64, 18u8)
-    draw_text(mut c, 40i64, 120i64, "WIND ${ctx.wind_ms} M/S  |  VOXEL 3D", 1i64, 60u8)
-    draw_text(mut c, 40i64, 138i64, "BLOODINK PURE ENGINE  BAT ${ctx.battery_pct}%", 1i64, 96u8)
+    let src_tag = if ctx.weather_live { "LIVE OPEN-METEO" } else { "CACHED OPEN-METEO" }
+    draw_text(mut c, 40i64, 120i64, "WIND ${ctx.wind_ms} M/S  |  ${src_tag}", 1i64, 60u8)
+    draw_text(mut c, 40i64, 138i64, "TIME ${format_hhmm(ctx.hour * 60u32 + ctx.minute)}  BAT ${ctx.battery_pct}%", 1i64, 96u8)
 }
 
 pub fn render_acrylic_weather_cards(ctx: PluginRenderCtx, mut c: Canvas) {
@@ -71,9 +72,9 @@ pub fn render_acrylic_weather_cards(ctx: PluginRenderCtx, mut c: Canvas) {
     draw_text_bold(mut c, 24i64, 18i64, "ACRYLIC WEATHER CARDS  //  DAILY 5-PACK", 2i64, 244u8)
     draw_text(mut c, 610i64, 22i64, "PACKS: ${ctx.card_pack_count}", 1i64, 180u8)
 
-    let rarities = ["NORMAL", "UNUSUAL", "PHENOMENON", "RECORD", "NORMAL"]
-    let cities = ["HAMMEL", "REYKJAVIK", "KYOTO", "CUSCO", "SYDNEY"]
-    let temps = [4i32, -2i32, 9i32, 14i32, 26i32]
+    let fallback_rarities = ["NORMAL", "UNUSUAL", "PHENOMENON", "RECORD", "NORMAL"]
+    let fallback_cities = ["HAMMEL", "REYKJAVIK", "KYOTO", "CUSCO", "SYDNEY"]
+    let fallback_temps = [4i32, -2i32, 9i32, 14i32, 26i32]
 
     for i in 0u64..5u64 {
         let cx = 20i64 + i.to_i64() * 154i64
@@ -100,10 +101,15 @@ pub fn render_acrylic_weather_cards(ctx: PluginRenderCtx, mut c: Canvas) {
             py = py + 1i64
         }
         stroke_rect(mut c, ax0, ay0, aw, ah, 1i64, 18u8)
-        draw_text_bold(mut c, cx + 10i64, cy + 174i64, cities[i], 1i64, 18u8)
-        draw_text_bold(mut c, cx + 10i64, cy + 194i64, "${temps[i]}C", 3i64, 18u8)
-        fill_rect(mut c, cx + 10i64, cy + 224i64, 122i64, 18i64, if i == 3u64 { 18u8 } else { 190u8 })
-        draw_text_bold(mut c, cx + 16i64, cy + 229i64, rarities[i], 1i64, if i == 3u64 { 244u8 } else { 18u8 })
+        let card_city = if i < ctx.cards.len() { ctx.cards[i].city } else { fallback_cities[i] }
+        let card_temp = if i < ctx.cards.len() { ctx.cards[i].temp_c } else { fallback_temps[i] }
+        let card_rarity = if i < ctx.cards.len() { ctx.cards[i].rarity } else { fallback_rarities[i] }
+        let short_city = if card_city.len() > 16u64 { card_city[0u64..16u64].clone() } else { card_city }
+        let short_rar = if card_rarity.len() > 16u64 { card_rarity[0u64..16u64].clone() } else { card_rarity }
+        draw_text_bold(mut c, cx + 10i64, cy + 174i64, short_city, 1i64, 18u8)
+        draw_text_bold(mut c, cx + 10i64, cy + 194i64, "${card_temp}C", 3i64, 18u8)
+        fill_rect(mut c, cx + 10i64, cy + 224i64, 122i64, 18i64, if short_rar.contains("RECORD") || short_rar.contains("PHENOM") { 18u8 } else { 190u8 })
+        draw_text_bold(mut c, cx + 16i64, cy + 229i64, short_rar, 1i64, if short_rar.contains("RECORD") || short_rar.contains("PHENOM") { 244u8 } else { 18u8 })
     }
 
     draw_qr_stamp(mut c, 676i64, 344i64, 4i64, "${ctx.server_url}/cards")

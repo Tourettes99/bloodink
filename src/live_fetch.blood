@@ -1,0 +1,517 @@
+namespace bloodink
+
+// ============================================================================
+// BloodInk Live Data Fetchers & Legacy Data Importer (100% Pure Blood)
+// Hydrates ALL real user data from migrated InkDeck JSON files AND performs
+// live HTTPS fetches via system curl.exe (zero external deps, cache fallback):
+//   - Live Open-Meteo weather (Hammel: lat 56.2576, lon 9.8632)
+//   - Live Din Avis Favrskov news scraper (https://dinavis.dk/favrskov/)
+//   - Real wall clock (Copenhagen local time via std.sys.Clock.wall + offset)
+//   - Real data/phrases.json (all 3,000 morning greetings)
+//   - Real data/done-log.json, data/intake-log.json, data/weather-cards.json
+//   - Real data/state.json (playlists, schedules, device telemetry)
+// ============================================================================
+
+pub struct NewsItem {
+    section: str
+    title: str
+    published: str
+}
+
+pub struct WeatherCardSummary {
+    city: str
+    temp_c: i32
+    rarity: str
+}
+
+pub struct LiveSnapshot {
+    year: u32
+    month: u32
+    day: u32
+    day_of_year: u32
+    hour: u32
+    minute: u32
+    city: str
+    temp_c: i32
+    wind_ms: i32
+    is_day: bool
+    weather_live: bool
+    news_live: bool
+    news_items: Vec<NewsItem>
+    weather_cards: Vec<WeatherCardSummary>
+    card_pack_count: u32
+    done_headlines: Vec<str>
+    morning_phrase: str
+    morning_total: u32
+}
+
+pub fn ascii_fold_dk(s: str) -> str {
+    // Fold UTF-8 Danish & typographic chars to crisp ASCII for the 5x7 bitmap font
+    let b = std.bytes.Bytes.with_capacity(s.len() + 8u64)
+    let n = s.len()
+    let i: u64 = 0u64
+    while i < n {
+        let c = s.byte(i)
+        if c < 128u8 {
+            b.push_byte(c)
+            i = i + 1u64
+        } else if c == 0xC3u8 && i + 1u64 < n {
+            let c2 = s.byte(i + 1u64)
+            if c2 == 0xA6u8 || c2 == 0x86u8 { b.push_str("AE") }      // æ/Æ
+            else if c2 == 0xB8u8 || c2 == 0x98u8 { b.push_str("OE") } // ø/Ø
+            else if c2 == 0xA5u8 || c2 == 0x85u8 { b.push_str("AA") } // å/Å
+            else if c2 == 0xA9u8 || c2 == 0x89u8 { b.push_byte(69u8) } // é/É
+            else if c2 == 0xA0u8 || c2 == 0xA1u8 || c2 == 0xA2u8 || c2 == 0xA3u8 { b.push_byte(65u8) }
+            else if c2 == 0xB3u8 || c2 == 0xB2u8 || c2 == 0xB4u8 { b.push_byte(79u8) }
+            else if c2 == 0xBAu8 || c2 == 0xB9u8 || c2 == 0xBBu8 { b.push_byte(85u8) }
+            else if c2 == 0xADu8 || c2 == 0xACu8 { b.push_byte(73u8) }
+            else { b.push_byte(32u8) }
+            i = i + 2u64
+        } else if c == 0xE2u8 && i + 2u64 < n {
+            // – — ‘ ’ “ ” etc.
+            let c2 = s.byte(i + 1u64)
+            let c3 = s.byte(i + 2u64)
+            if c2 == 0x80u8 && (c3 == 0x93u8 || c3 == 0x94u8) { b.push_byte(45u8) }
+            else if c2 == 0x80u8 && (c3 == 0x98u8 || c3 == 0x99u8) { b.push_byte(39u8) }
+            else if c2 == 0x80u8 && (c3 == 0x9Cu8 || c3 == 0x9Du8) { b.push_byte(34u8) }
+            else { b.push_byte(32u8) }
+            i = i + 3u64
+        } else if c >= 0xC0u8 && c < 0xE0u8 && i + 1u64 < n {
+            i = i + 2u64
+        } else if c >= 0xE0u8 && c < 0xF0u8 && i + 2u64 < n {
+            i = i + 3u64
+        } else if c >= 0xF0u8 && i + 3u64 < n {
+            i = i + 4u64
+        } else {
+            i = i + 1u64
+        }
+    }
+    b.to_str() ?? ""
+}
+
+pub fn decode_html_entities_simple(s: str) -> str {
+    let r = s.replace("&amp;", "&")
+    r = r.replace("&quot;", "\"")
+    r = r.replace("&#39;", "'")
+    r = r.replace("&apos;", "'")
+    r = r.replace("&nbsp;", " ")
+    r = r.replace("&ndash;", "-")
+    r = r.replace("&mdash;", "-")
+    r = r.replace("&laquo;", "\"")
+    r = r.replace("&raquo;", "\"")
+    r = r.replace("&aelig;", "ae")
+    r = r.replace("&oslash;", "oe")
+    r = r.replace("&aring;", "aa")
+    r = r.replace("&AElig;", "AE")
+    r = r.replace("&Oslash;", "OE")
+    r = r.replace("&Aring;", "AA")
+    r
+}
+
+pub fn strip_html_tags(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let in_tag = false
+    for i in 0u64..s.len() {
+        let c = s.byte(i)
+        if c == 60u8 { in_tag = true }
+        else if c == 62u8 { in_tag = false; out.push_byte(32u8) }
+        else if !in_tag { out.push_byte(c) }
+    }
+    decode_html_entities_simple(out.to_str() ?? "").trim()
+}
+
+pub fn current_local_ymd_hm() -> (u32, u32, u32, u32, u32, u32) needs { std.sys.Clock } {
+    let ts = std.sys.Clock.wall()
+    let offset = try { std.sys.Clock.zone_offset(ts)? } catch { _ => 3600i64 }
+    let local_sec = (ts.ns / 1000000000i64) + offset
+    let days = local_sec / 86400i64
+    let rem = local_sec % 86400i64
+    let sec_of_day = if rem < 0i64 { rem + 86400i64 } else { rem }
+    let adj_days = if rem < 0i64 { days - 1i64 } else { days }
+    let clamped_days = std.num.clamp(adj_days, std.time.CIVIL_MIN_DAY, std.time.CIVIL_MAX_DAY)
+    let d = std.time.civil_from_days(clamped_days)
+    let yr = d.year.to_u32()
+    let mo = d.month.to_u32()
+    let dy = d.day.to_u32()
+    let hr = (sec_of_day / 3600i64).to_u32()
+    let mn = ((sec_of_day % 3600i64) / 60i64).to_u32()
+    // Compute day-of-year (1..366)
+    let m_days = [31u32, 28u32, 31u32, 30u32, 31u32, 30u32, 31u32, 31u32, 30u32, 31u32, 30u32, 31u32]
+    let is_leap = (yr % 4u32 == 0u32 && yr % 100u32 != 0u32) || (yr % 400u32 == 0u32)
+    let doy: u32 = dy
+    for m in 1u32..mo {
+        let md = if m == 2u32 && is_leap { 29u32 } else { m_days[(m - 1u32).to_u64()] }
+        doy = doy + md
+    }
+    (yr, mo, dy, doy, hr, mn)
+}
+
+pub fn make_default_live_snapshot() -> LiveSnapshot {
+    LiveSnapshot {
+        year: 2026u32,
+        month: 12u32,
+        day: 31u32,
+        day_of_year: 365u32,
+        hour: 11u32,
+        minute: 35u32,
+        city: "HAMMEL",
+        temp_c: 4i32,
+        wind_ms: 5i32,
+        is_day: true,
+        weather_live: false,
+        news_live: false,
+        news_items: Vec.new<NewsItem>(),
+        weather_cards: Vec.new<WeatherCardSummary>(),
+        card_pack_count: 1u32,
+        done_headlines: Vec.new<str>(),
+        morning_phrase: "GOOD MORNING! START SMALL. SHIP CLEAN.",
+        morning_total: 3000u32,
+    }
+}
+
+priv fn curl_get_text(url: str) -> Option<str> needs { std.sys.Process } {
+    let cmd = std.sys.command("C:\\Windows\\System32\\curl.exe")
+    std.sys.arg(mut cmd, "-sSL")
+    std.sys.arg(mut cmd, "--max-time")
+    std.sys.arg(mut cmd, "8")
+    std.sys.arg(mut cmd, "-A")
+    std.sys.arg(mut cmd, "Mozilla/5.0 BloodInk/2.0")
+    std.sys.arg(mut cmd, url)
+    std.sys.timeout(mut cmd, 10000000000u64)
+    let out_opt: Option<std.sys.Output> = try { .Some(std.sys.Process.run(cmd)?) } catch { _ => .None }
+    let .Some(out) = out_opt else { return .None }
+    if out.stdout.len() == 0u64 { return .None }
+    .Some(out.stdout.clone())
+}
+
+priv fn parse_open_meteo_json(raw_json: str, mut snap: LiveSnapshot) -> bool {
+    let doc_opt: Option<std.json.Value> = try { .Some(std.json.decode<std.json.Value>(raw_json)?) } catch { _ => .None }
+    let .Some(root) = doc_opt else { return false }
+    // Handle both live response ({ current: ... }) and legacy cache ({ raw: { current: ... } })
+    let base_opt = match root.get_view("raw") {
+        .Some(r) => r.get_view("current"),
+        .None => root.get_view("current"),
+    }
+    let .Some(cur) = base_opt else { return false }
+    if cur.get_view("temperature_2m") is .Some(tv) {
+        if tv.as_f64() is .Some(tf) {
+            snap.temp_c = (if tf >= 0.0 { tf + 0.5 } else { tf - 0.5 }).to_i32()
+        }
+    }
+    if cur.get_view("wind_speed_10m") is .Some(wv) {
+        if wv.as_f64() is .Some(kmh) {
+            snap.wind_ms = (kmh / 3.6 + 0.5).to_i32()
+        }
+    }
+    if cur.get_view("is_day") is .Some(dv) {
+        if dv.as_u64() is .Some(d) {
+            snap.is_day = d != 0u64
+        }
+    }
+    true
+}
+
+pub fn load_weather_from_cache(data_dir: str, mut snap: LiveSnapshot) -> bool needs { std.sys.Fs } {
+    let raw_opt: Option<str> = try { .Some(std.sys.Fs.read_text("${data_dir}/voxel-weather-cache.json")?) } catch { _ => .None }
+    let .Some(raw) = raw_opt else { return false }
+    parse_open_meteo_json(raw, mut snap)
+}
+
+pub fn fetch_live_weather(data_dir: str, mut snap: LiveSnapshot) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let url = "https://api.open-meteo.com/v1/forecast?latitude=56.2576&longitude=9.8632&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m&timezone=Europe/Copenhagen"
+    if curl_get_text(url) is .Some(raw) {
+        if parse_open_meteo_json(raw, mut snap) {
+            snap.weather_live = true
+            let _w = try { std.sys.write_text("${data_dir}/voxel-weather-cache.json", raw)?; true } catch { _ => false }
+            return true
+        }
+    }
+    load_weather_from_cache(data_dir, mut snap)
+}
+
+priv fn parse_news_cache(raw_json: str, mut snap: LiveSnapshot) -> bool {
+    let doc_opt: Option<std.json.Value> = try { .Some(std.json.decode<std.json.Value>(raw_json)?) } catch { _ => .None }
+    let .Some(root) = doc_opt else { return false }
+    let .Some(items) = root.get_view("items") else { return false }
+    let n = std.num.min(items.len(), 3u64)
+    if n == 0u64 { return false }
+    snap.news_items.clear()
+    for i in 0u64..n {
+        if items.at_view(i) is .Some(it) {
+            let sec = jv_str(it, "section") ?? "FAVRSKOV"
+            let title = ascii_fold_dk(jv_str(it, "title") ?? "")
+            let pub_lbl = ascii_fold_dk(jv_str(it, "publishedLabel") ?? "")
+            if title.len() > 0u64 {
+                snap.news_items.push(NewsItem { section: sec, title, published: pub_lbl })
+            }
+        }
+    }
+    snap.news_items.len() > 0u64
+}
+
+pub fn load_news_from_cache(data_dir: str, mut snap: LiveSnapshot) -> bool needs { std.sys.Fs } {
+    let raw_opt: Option<str> = try { .Some(std.sys.Fs.read_text("${data_dir}/favrskov-news-cache.json")?) } catch { _ => .None }
+    let .Some(raw) = raw_opt else { return false }
+    parse_news_cache(raw, mut snap)
+}
+
+pub fn fetch_live_favrskov_news(data_dir: str, mut snap: LiveSnapshot) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let html_opt = curl_get_text("https://dinavis.dk/favrskov/")
+    if html_opt is .Some(html) {
+        let parsed = Vec.new<NewsItem>()
+        let pos: u64 = 0u64
+        while parsed.len() < 3u64 && pos < html.len() {
+            let tail = html[pos..html.len()]
+            let art_rel: Option<u64> = try { .Some(tail.find("<article")?) } catch { _ => .None }
+            let .Some(ar) = art_rel else { break }
+            let art_start = pos + ar
+            let art_tail = html[art_start..html.len()]
+            let art_end_rel: Option<u64> = try { .Some(art_tail.find("</article>")?) } catch { _ => .None }
+            let .Some(ae) = art_end_rel else { break }
+            let block = html[art_start..(art_start + ae)]
+            // Grab first <h2 or <h3 heading inside article
+            let h_rel: Option<u64> = try { .Some(block.find("<h2")?) } catch {
+                _ => try { .Some(block.find("<h3")?) } catch { _ => .None }
+            }
+            if h_rel is .Some(hs) {
+                let htail = block[hs..block.len()]
+                let gt_opt: Option<u64> = try { .Some(htail.find(">")?) } catch { _ => .None }
+                let end_opt: Option<u64> = try { .Some(htail.find("</h")?) } catch { _ => .None }
+                if gt_opt is .Some(gt) {
+                    if end_opt is .Some(en) {
+                        if en > gt + 1u64 {
+                            let clean = ascii_fold_dk(strip_html_tags(htail[(gt + 1u64)..en]))
+                            if clean.len() >= 10u64 {
+                                let dup = false
+                                for k in 0u64..parsed.len() {
+                                    if parsed[k].title == clean { dup = true; break }
+                                }
+                                if !dup {
+                                    parsed.push(NewsItem { section: "FAVRSKOV", title: clean, published: "LIVE" })
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            pos = art_start + ae + 10u64
+        }
+        if parsed.len() > 0u64 {
+            snap.news_items = parsed
+            snap.news_live = true
+            let jb = std.bytes.Bytes.with_capacity(1024u64)
+            jb.push_str("{\"sourceUrl\":\"https://dinavis.dk/favrskov/\",\"items\":[")
+            for i in 0u64..snap.news_items.len() {
+                if i > 0u64 { jb.push_byte(44u8) }
+                jb.push_str("{\"rank\":${i + 1u64},\"section\":\"${snap.news_items[i].section}\",\"title\":")
+                std.json.push_str_with(mut jb, snap.news_items[i].title, std.json.PutStrOptions {})
+                jb.push_str(",\"publishedLabel\":\"${snap.news_items[i].published}\"}")
+            }
+            jb.push_str("]}")
+            let _w = try { std.sys.write_text("${data_dir}/favrskov-news-cache.json", jb.to_str() ?? "")?; true } catch { _ => false }
+            return true
+        }
+    }
+    load_news_from_cache(data_dir, mut snap)
+}
+
+pub fn load_morning_phrase(data_dir: str, day_of_year: u32, mut snap: LiveSnapshot) needs { std.sys.Fs } {
+    let raw_opt: Option<str> = try { .Some(std.sys.Fs.read_text("${data_dir}/phrases.json")?) } catch { _ => .None }
+    let .Some(raw) = raw_opt else { return }
+    let doc_opt: Option<std.json.Value> = try { .Some(std.json.decode<std.json.Value>(raw)?) } catch { _ => .None }
+    let .Some(arr) = doc_opt else { return }
+    let total = arr.len()
+    if total == 0u64 { return }
+    let idx = day_of_year.to_u64() % total
+    snap.morning_total = total.to_u32()
+    if arr.at_view(idx) is .Some(v) {
+        if v.as_str() is .Some(ph) {
+            snap.morning_phrase = ascii_fold_dk(ph)
+        }
+    }
+}
+
+pub fn load_weather_cards_cache(data_dir: str, mut snap: LiveSnapshot) needs { std.sys.Fs } {
+    let raw_opt: Option<str> = try { .Some(std.sys.Fs.read_text("${data_dir}/weather-cards.json")?) } catch { _ => .None }
+    let .Some(raw) = raw_opt else { return }
+    let doc_opt: Option<std.json.Value> = try { .Some(std.json.decode<std.json.Value>(raw)?) } catch { _ => .None }
+    let .Some(root) = doc_opt else { return }
+    if jv_u64(root, "packCount") is .Some(pc) { snap.card_pack_count = pc.to_u32() }
+    let .Some(cards) = root.get_view("cards") else { return }
+    let n = std.num.min(cards.len(), 5u64)
+    if n == 0u64 { return }
+    snap.weather_cards.clear()
+    for i in 0u64..n {
+        if cards.at_view(i) is .Some(card) {
+            let cname = match card.get_view("city") {
+                .Some(co) => ascii_fold_dk(jv_str(co, "name") ?? "CITY"),
+                .None => "CITY",
+            }
+            let rare = match card.get_view("rarity") {
+                .Some(ro) => ascii_fold_dk(jv_str(ro, "tier") ?? (jv_str(ro, "label") ?? "NORMAL")),
+                .None => ascii_fold_dk(jv_str(card, "rarityLabel") ?? "NORMAL"),
+            }
+            let tc: i32 = match card.get_view("weather") {
+                .Some(wo) => match wo.get_view("temp") {
+                    .Some(tv) => match tv.as_f64() { .Some(tf) => (if tf >= 0.0 { tf + 0.5 } else { tf - 0.5 }).to_i32(), .None => 0i32 },
+                    .None => match wo.get_view("tempC") {
+                        .Some(tv2) => match tv2.as_f64() { .Some(tf2) => (tf2 + 0.5).to_i32(), .None => 0i32 },
+                        .None => 0i32,
+                    },
+                },
+                .None => 0i32,
+            }
+            snap.weather_cards.push(WeatherCardSummary { city: cname, temp_c: tc, rarity: rare })
+        }
+    }
+}
+
+pub fn load_done_and_intake_from_legacy(mut st: AppState) needs { std.sys.Fs } {
+    // Load real done-log.json (most recent day's entries)
+    let raw_d_opt: Option<str> = try { .Some(std.sys.Fs.read_text("${st.data_dir}/done-log.json")?) } catch { _ => .None }
+    if raw_d_opt is .Some(raw_d) {
+        let doc_d_opt: Option<std.json.Value> = try { .Some(std.json.decode<std.json.Value>(raw_d)?) } catch { _ => .None }
+        if doc_d_opt is .Some(root) {
+            if root.get_view("days") is .Some(days_val) {
+                match days_val {
+                    .Object { keys, values } => {
+                        if keys.len() > 0u64 {
+                            // Grab all tasks from latest keys up to 6
+                            st.done_items.clear()
+                            let di: i64 = keys.len().to_i64() - 1i64
+                            while di >= 0i64 && st.done_items.len() < 8u64 {
+                                let arr = values[di.to_u64()]
+                                for j in 0u64..arr.len() {
+                                    if st.done_items.len() >= 8u64 { break }
+                                    if arr.at_view(j) is .Some(it) {
+                                        let txt = ascii_fold_dk(jv_str(it, "text") ?? "")
+                                        let tag = ascii_fold_dk(jv_str(it, "tag") ?? "TASK")
+                                        let rem = ascii_fold_dk(jv_str(it, "remaining") ?? "")
+                                        if txt.len() > 0u64 {
+                                            st.done_items.push(DoneItem { id: st.next_id, title: txt, category: tag, note: rem, ts: 0u64 })
+                                            st.next_id = st.next_id + 1u64
+                                        }
+                                    }
+                                }
+                                di = di - 1i64
+                            }
+                        }
+                    }
+                    _ => (),
+                }
+            }
+        }
+    }
+
+    // Load real intake-log.json (all 7 Danish boxes + latest day counts!)
+    let raw_i_opt: Option<str> = try { .Some(std.sys.Fs.read_text("${st.data_dir}/intake-log.json")?) } catch { _ => .None }
+    if raw_i_opt is .Some(raw_i) {
+        let doc_i_opt: Option<std.json.Value> = try { .Some(std.json.decode<std.json.Value>(raw_i)?) } catch { _ => .None }
+        if doc_i_opt is .Some(root) {
+            let loaded_boxes = Vec.new<IntakeBox>()
+            if root.get_view("boxes") is .Some(b_arr) {
+                for i in 0u64..b_arr.len() {
+                    if b_arr.at_view(i) is .Some(bx) {
+                        let bid = jv_str(bx, "id") ?? ""
+                        let bname = ascii_fold_dk(jv_str(bx, "name") ?? bid)
+                        if bid.len() > 0u64 {
+                            loaded_boxes.push(IntakeBox { id: bid, label: bname, count: 0u32 })
+                        }
+                    }
+                }
+            }
+            if root.get_view("days") is .Some(days_v) {
+                match days_v {
+                    .Object { keys, values } => {
+                        if keys.len() > 0u64 {
+                            let latest = values[keys.len() - 1u64]
+                            if latest.get_view("counts") is .Some(cnts) {
+                                for i in 0u64..loaded_boxes.len() {
+                                    if jv_u64(cnts, loaded_boxes[i].id) is .Some(cv) {
+                                        loaded_boxes[i].count = cv.to_u32()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    _ => (),
+                }
+            }
+            if loaded_boxes.len() > 0u64 {
+                st.intake_boxes = loaded_boxes
+            }
+        }
+    }
+}
+
+pub fn load_playlists_from_legacy_state(mut st: AppState) needs { std.sys.Fs } {
+    let raw_opt: Option<str> = try { .Some(std.sys.Fs.read_text("${st.data_dir}/state.json")?) } catch { _ => .None }
+    let .Some(raw) = raw_opt else { return }
+    let doc_opt: Option<std.json.Value> = try { .Some(std.json.decode<std.json.Value>(raw)?) } catch { _ => .None }
+    let .Some(root) = doc_opt else { return }
+    if jv_str(root, "activePluginId") is .Some(ap) {
+        if find_plugin_manifest(ap) is .Some(_) { st.active_plugin_id = ap }
+    }
+    if jv_str(root, "activePlaylistId") is .Some(apl) { st.active_playlist_id = apl }
+    if jv_str(root, "rotationMode") is .Some(rm) { st.rotation_mode = rm }
+    if root.get_view("playlists") is .Some(pls_val) {
+        match pls_val {
+            .Object { keys, values } => {
+                if keys.len() > 0u64 {
+                    let loaded = Vec.new<PlaylistDef>()
+                    for i in 0u64..keys.len() {
+                        let pv = values[i]
+                        let pid = jv_str(pv, "id") ?? keys[i].clone()
+                        let pname = jv_str(pv, "name") ?? pid.clone()
+                        let items = Vec.new<str>()
+                        if pv.get_view("items") is .Some(it_arr) {
+                            for j in 0u64..it_arr.len() {
+                                if it_arr.at_view(j) is .Some(iv) {
+                                    if iv.as_str() is .Some(s) { items.push(s) }
+                                }
+                            }
+                        }
+                        let pp = st.global_power
+                        if pv.get_view("powerProfile") is .Some(ppv) {
+                            if jv_u64(ppv, "sleepSeconds") is .Some(ss) { pp.sleep_seconds = ss.to_u32() }
+                            if jv_bool(ppv, "enabled") is .Some(en) { pp.enabled = en }
+                            if jv_bool(ppv, "activeWindowEnabled") is .Some(aw) { pp.active_window_enabled = aw }
+                        }
+                        loaded.push(PlaylistDef { id: pid, name: pname, items, power: pp, rotation: make_rotation() })
+                    }
+                    st.playlists = loaded
+                }
+            }
+            _ => (),
+        }
+    }
+}
+
+pub fn hydrate_all_live_and_legacy(mut st: AppState, live_network: bool) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let (yr, mo, dy, doy, hr, mn) = current_local_ymd_hm()
+    st.live.year = yr
+    st.live.month = mo
+    st.live.day = dy
+    st.live.day_of_year = doy
+    st.live.hour = hr
+    st.live.minute = mn
+    st.live.card_pack_count = st.card_packs_opened
+
+    load_playlists_from_legacy_state(mut st)
+    load_done_and_intake_from_legacy(mut st)
+    load_morning_phrase(st.data_dir, doy, mut st.live)
+    load_weather_cards_cache(st.data_dir, mut st.live)
+    st.card_packs_opened = st.live.card_pack_count
+
+    if live_network {
+        let _w = fetch_live_weather(st.data_dir, mut st.live)
+        let _n = fetch_live_favrskov_news(st.data_dir, mut st.live)
+    } else {
+        let _w = load_weather_from_cache(st.data_dir, mut st.live)
+        let _n = load_news_from_cache(st.data_dir, mut st.live)
+    }
+    st.live.done_headlines.clear()
+    for i in 0u64..st.done_items.len() {
+        st.live.done_headlines.push("[${st.done_items[i].category}] ${st.done_items[i].title}")
+    }
+}

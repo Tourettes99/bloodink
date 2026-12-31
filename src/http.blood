@@ -57,7 +57,7 @@ priv fn handle_header_value(raw: str, name: str) -> str {
     ""
 }
 
-pub fn handle_http_request(mut st: AppState, fd: std.os.Fd, raw: str) needs { std.os.Libc, std.sys.Clock, std.sys.Fs } {
+pub fn handle_http_request(mut st: AppState, fd: std.os.Fd, raw: str) needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Process } {
     let (method, path, query, body) = parse_http_req(raw)
     if method.len() == 0u64 { return }
 
@@ -171,6 +171,12 @@ pub fn handle_http_request(mut st: AppState, fd: std.os.Fd, raw: str) needs { st
     }
 
     // --- CORE API ---
+    if path == "/api/live/refresh" && method == "POST" {
+        hydrate_all_live_and_legacy(mut st, true)
+        let _r = render_and_cache_plugin(mut st, st.active_plugin_id, INKD_REFRESH_AUTO)
+        http_json(fd, "200 OK", build_status_json(st))
+        return
+    }
     if path == "/api/status" {
         http_json(fd, "200 OK", build_status_json(st))
         return
@@ -282,7 +288,8 @@ pub fn handle_http_request(mut st: AppState, fd: std.os.Fd, raw: str) needs { st
                 .None => "Done task",
             }
         } else { "Done task" }
-        st.done_items.push(DoneItem { id: st.next_id, title: title.clone(), category: "TASK", note: "", ts: std.sys.Clock.now() / 1000000000u64 })
+        st.done_items.push(DoneItem { id: st.next_id, title: ascii_fold_dk(title), category: "TASK", note: "", ts: std.sys.Clock.now() / 1000000000u64 })
+        st.live.done_headlines.push("[TASK] ${ascii_fold_dk(title)}")
         st.next_id = st.next_id + 1u64
         let _r = render_and_cache_plugin(mut st, "daily-done-log", INKD_REFRESH_AUTO)
         http_json(fd, "200 OK", "{\"ok\":true,\"count\":${st.done_items.len()}}")
@@ -326,9 +333,12 @@ pub fn handle_http_request(mut st: AppState, fd: std.os.Fd, raw: str) needs { st
     http_html(fd, render_studio_page(path, st))
 }
 
-pub fn run_http_server(port: u16, data_dir: str) -> u8 needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
-    let url = "http://127.0.0.1:${port}"
+pub fn run_http_server(port: u16, data_dir: str) -> u8 needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let url = "http://192.168.8.40:${port}"
     let st = make_app_state(data_dir, url)
+    // Hydrate ALL real legacy data + fetch live Open-Meteo weather & Din Avis Favrskov headlines!
+    hydrate_all_live_and_legacy(mut st, true)
+    add_health_event(mut st, "migrate", "Loaded ${st.playlists.len()} playlists, ${st.live.morning_total} phrases, ${st.done_items.len()} done, ${st.intake_boxes.len()} intake boxes, ${st.live.news_items.len()} news, ${st.live.weather_cards.len()} cards")
     // Auto-load staged OTA firmware if present in data/ota-version.txt + data/ota-release.bin
     let ota_ver_path = "${data_dir}/ota-version.txt"
     let ota_bin_path = "${data_dir}/ota-release.bin"

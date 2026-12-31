@@ -56,34 +56,38 @@ pub fn render_voxel_forest_weather(ctx: PluginRenderCtx, mut c: Canvas) {
         gx = gx + 1i64
     }
 
-    // Crisp editorial weather HUD card
-    draw_card(mut c, 24i64, 24i64, 268i64, 138i64, 248u8, 18u8, 5i64)
+    // Crisp editorial weather HUD card (uses BloodUI EpTheme layout tokens)
+    let et = bui_ep_layout_theme(ctx.ep_theme)
+    bui_ep_card(mut c, et.pad, et.pad, 268i64, 138i64, et)
     let city_lbl = if ctx.city.len() > 0u64 { ctx.city } else { "HAMMEL" }
-    draw_text_bold(mut c, 40i64, 38i64, city_lbl, 2i64, 18u8)
-    draw_text_bold(mut c, 40i64, 68i64, "${ctx.temp_c}C", 5i64, 18u8)
+    draw_text_bold(mut c, et.pad + 16i64, et.pad + 14i64, city_lbl, 2i64, et.ink)
+    draw_text_bold(mut c, et.pad + 16i64, et.pad + 44i64, "${ctx.temp_c}C", 5i64, et.ink)
     let src_tag = if ctx.weather_live { "LIVE OPEN-METEO" } else { "CACHED OPEN-METEO" }
-    draw_text(mut c, 40i64, 120i64, "WIND ${ctx.wind_ms} M/S  |  ${src_tag}", 1i64, 60u8)
-    draw_text(mut c, 40i64, 138i64, "TIME ${format_hhmm(ctx.hour * 60u32 + ctx.minute)}  BAT ${ctx.battery_pct}%", 1i64, 96u8)
+    draw_text(mut c, et.pad + 16i64, et.pad + 96i64, "WIND ${ctx.wind_ms} M/S  |  ${src_tag}", 1i64, et.muted)
+    draw_text(mut c, et.pad + 16i64, et.pad + 114i64, "TIME ${format_hhmm(ctx.hour * 60u32 + ctx.minute)}  BAT ${ctx.battery_pct}%", 1i64, et.muted)
 }
 
 pub fn render_acrylic_weather_cards(ctx: PluginRenderCtx, mut c: Canvas) {
-    canvas_clear(mut c, 244u8)
-    fill_rect(mut c, 0i64, 0i64, 800i64, 52i64, 18u8)
-    draw_text_bold(mut c, 24i64, 18i64, "ACRYLIC WEATHER CARDS  //  DAILY 5-PACK", 2i64, 244u8)
-    draw_text(mut c, 610i64, 22i64, "PACKS: ${ctx.card_pack_count}", 1i64, 180u8)
+    let et = bui_ep_layout_theme(ctx.ep_theme)
+    bui_ep_bg(mut c, et)
+    bui_ep_header(mut c, "ACRYLIC WEATHER CARDS  //  DAILY 5-PACK", "PACKS: ${ctx.card_pack_count}", et)
 
     let fallback_rarities = ["NORMAL", "UNUSUAL", "PHENOMENON", "RECORD", "NORMAL"]
     let fallback_cities = ["HAMMEL", "REYKJAVIK", "KYOTO", "CUSCO", "SYDNEY"]
     let fallback_temps = [4i32, -2i32, 9i32, 14i32, 26i32]
 
+    let card_y = et.header_h + et.gap + 8i64
+    let card_w = (800i64 - et.pad * 2i64 - et.gap * 4i64) / 5i64
+    let clamped_w = std.num.clamp(card_w, 132i64, 150i64)
+    let start_x = (800i64 - (clamped_w * 5i64 + et.gap * 4i64)) / 2i64
     for i in 0u64..5u64 {
-        let cx = 20i64 + i.to_i64() * 154i64
-        let cy: i64 = 78i64
-        draw_card(mut c, cx, cy, 142i64, 250i64, 252u8, 18u8, 4i64)
+        let cx = start_x + i.to_i64() * (clamped_w + et.gap)
+        let cy: i64 = card_y
+        bui_ep_card(mut c, cx, cy, clamped_w, 250i64, et)
         // Acrylic fluid-pour procedural art window inside card
         let ax0 = cx + 8i64
         let ay0 = cy + 8i64
-        let aw: i64 = 126i64
+        let aw: i64 = clamped_w - 16i64
         let ah: i64 = 152i64
         let seed_i = ctx.seed + i * 7919u64
         let py: i64 = 0i64
@@ -108,14 +112,15 @@ pub fn render_acrylic_weather_cards(ctx: PluginRenderCtx, mut c: Canvas) {
         let short_rar = if card_rarity.len() > 16u64 { card_rarity[0u64..16u64].clone() } else { card_rarity }
         draw_text_bold(mut c, cx + 10i64, cy + 174i64, short_city, 1i64, 18u8)
         draw_text_bold(mut c, cx + 10i64, cy + 194i64, "${card_temp}C", 3i64, 18u8)
-        fill_rect(mut c, cx + 10i64, cy + 224i64, 122i64, 18i64, if short_rar.contains("RECORD") || short_rar.contains("PHENOM") { 18u8 } else { 190u8 })
-        draw_text_bold(mut c, cx + 16i64, cy + 229i64, short_rar, 1i64, if short_rar.contains("RECORD") || short_rar.contains("PHENOM") { 244u8 } else { 18u8 })
+        let is_rare = short_rar.contains("RECORD") || short_rar.contains("record") || short_rar.contains("PHENOM") || short_rar.contains("phenom")
+        fill_rect(mut c, cx + 10i64, cy + 224i64, clamped_w - 20i64, 18i64, if is_rare { et.ink } else { 190u8 })
+        draw_text_bold(mut c, cx + 16i64, cy + 229i64, short_rar, 1i64, if is_rare { et.paper } else { et.ink })
     }
 
-    draw_qr_stamp(mut c, 676i64, 344i64, 4i64, "${ctx.server_url}/cards")
-    draw_text_bold(mut c, 24i64, 360i64, "SCAN TO OPEN YOUR DAILY 5-CARD PACK", 2i64, 18u8)
-    draw_text(mut c, 24i64, 392i64, "PURE BLOOD FLUID ACRYLIC POUR SHADER  //  ZERO WEBGL OVERHEAD", 1i64, 80u8)
-    draw_text(mut c, 24i64, 412i64, "PORTAL: ${ctx.server_url}/cards", 1i64, 80u8)
+    draw_qr_stamp(mut c, 800i64 - et.pad - 96i64, 344i64, 4i64, "${ctx.server_url}/cards")
+    draw_text_bold(mut c, et.pad, 360i64, "SCAN TO OPEN YOUR DAILY 5-CARD PACK", 2i64, et.ink)
+    draw_text(mut c, et.pad, 392i64, "PURE BLOOD FLUID ACRYLIC POUR SHADER  //  BLOODUI EP-THEME", 1i64, et.muted)
+    bui_ep_footer(mut c, "PORTAL: ${ctx.server_url}/cards", "BLOODUI", et)
 }
 
 pub fn render_christmas_baubles(ctx: PluginRenderCtx, mut c: Canvas) {

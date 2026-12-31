@@ -75,6 +75,27 @@ pub fn bui_ep_theme(t: BTheme) -> EpTheme {
 }
 
 // Declarative BloodUI E-Paper Layout Primitives (800x480 Canvas)
+pub fn bui_ep_layout_theme(et: EpTheme) -> EpTheme {
+    // Returns canonical light-paper ink palette carrying LIVE layout tokens
+    // (pad, gap, header_h, shadow_off, title_scale) so bui_ep_apply_theme
+    // can invert polarity once at the end without double-inverting.
+    EpTheme {
+        paper: 244u8,
+        surface: 252u8,
+        ink: 18u8,
+        muted: 88u8,
+        border: 18u8,
+        shadow_off: et.shadow_off,
+        pad: et.pad,
+        gap: et.gap,
+        header_h: et.header_h,
+        title_scale: et.title_scale,
+        invert: false,
+        compact_frame: et.compact_frame,
+        radius_px: et.radius_px,
+    }
+}
+
 pub fn bui_ep_bg(mut c: Canvas, et: EpTheme) {
     canvas_clear(mut c, et.paper)
 }
